@@ -206,7 +206,15 @@ private:
 	bool LoadAllContainersWithProgress(const FString& DirectoryPath, const FLoadingProgressCallbacks& Callbacks);
 	bool LoadOnDemandContainers(const FString& DirectoryPath, const TMap<FGuid, FAES::FAESKey>& EncryptionKeys);
 	bool LoadMetaData(const FString& DirectoryPath);
-	void ProcessContainerHeader(const FIoContainerHeader& Header, const FString& ContainerName);
+	// LocalChunkMap is the per-container chunkId->asset map built from the container's own
+	// EnumerateChunks output. Looking up via this map (instead of the shared ChunkIdToAsset)
+	// makes dep attribution stable when two containers share a chunkId (e.g. .o.utoc and
+	// .utoc both listing a package's ExportBundleData chunk) — otherwise EnumerateChunks
+	// races between containers and deps land on whichever asset won the shared map.
+	void ProcessContainerHeader(
+		const FIoContainerHeader& Header,
+		const FString& ContainerName,
+		const TMap<FIoChunkId, TSharedPtr<FIoStoreAssetInfo>>& LocalChunkMap);
 
 	// Walks the hard-dependency graph and fills in InclusiveSize / InclusiveCompressedSize
 	// on every entry of AllAssets. Run once after the container-load and on-demand passes
@@ -257,6 +265,12 @@ private:
 	TMap<FIoChunkId, TSharedPtr<FIoStoreAssetInfo>> ChunkIdToAsset;
 	TMap<FPackageId, TSharedPtr<FIoStoreAssetInfo>> PackageIdToAsset;
 	TMap<FPackageId, TArray<FAssetDependency>> PackageIdToReferencers;
+	// Per-container chunkId->asset map, keyed by ContainerName (incl. extension, matching
+	// FIoStoreAssetInfo::ContainerName). Used by ComputeInclusiveSizes so each asset's
+	// transitive walk resolves dep chunkIds to the variant in its OWN container first —
+	// avoids the optional/.o vs primary/.utoc race where same packageId lives in two
+	// containers with slightly different on-disk sizes.
+	TMap<FString, TMap<FIoChunkId, TSharedPtr<FIoStoreAssetInfo>>> ContainerChunkMaps;
 	mutable FCriticalSection SharedDataLock;
 
 	// IoStore readers — live for the lifetime of the loaded build
@@ -270,6 +284,9 @@ private:
 		FString ContainerName;
 		TSharedPtr<FIoStoreReaderAdapter> Adapter;
 		FIoChunkId ContainerHeaderChunkId;
+		// Captured at original load time so the retry pass attributes deps to the same
+		// per-container assets and doesn't race with later EnumerateChunks publishes.
+		TMap<FIoChunkId, TSharedPtr<FIoStoreAssetInfo>> LocalChunkMap;
 	};
 	TArray<FFailedHeaderLoad> FailedHeaderLoads;
 	FCriticalSection FailedHeaderLoadsLock;

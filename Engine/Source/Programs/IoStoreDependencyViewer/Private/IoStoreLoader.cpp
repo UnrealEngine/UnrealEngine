@@ -87,6 +87,7 @@ void FIoStoreLoader::ClearData()
 	ChunkIdToAsset.Empty();
 	PackageIdToAsset.Empty();
 	PackageIdToReferencers.Empty();
+	ContainerChunkMaps.Empty();
 
 	// Close all file handles to release locks
 	IoStoreAdapters.Empty();
@@ -284,7 +285,10 @@ bool FIoStoreLoader::LoadMetaData(const FString& DirectoryPath)
 // Container header processing
 // ============================================================================
 
-void FIoStoreLoader::ProcessContainerHeader(const FIoContainerHeader& Header, const FString& ContainerName)
+void FIoStoreLoader::ProcessContainerHeader(
+	const FIoContainerHeader& Header,
+	const FString& ContainerName,
+	const TMap<FIoChunkId, TSharedPtr<FIoStoreAssetInfo>>& LocalChunkMap)
 {
 	int32 MatchedCount = 0;
 	int32 MissedCount = 0;
@@ -296,7 +300,9 @@ void FIoStoreLoader::ProcessContainerHeader(const FIoContainerHeader& Header, co
 
 		FIoChunkId PackageChunkId = CreatePackageDataChunkId(PackageId);
 
-		TSharedPtr<FIoStoreAssetInfo>* AssetPtr = ChunkIdToAsset.Find(PackageChunkId);
+		// Per-container lookup — see header comment for the race this prevents.
+		TSharedPtr<FIoStoreAssetInfo> LocalAsset = LocalChunkMap.FindRef(PackageChunkId);
+		TSharedPtr<FIoStoreAssetInfo>* AssetPtr = LocalAsset.IsValid() ? &LocalAsset : nullptr;
 		if (AssetPtr && AssetPtr->IsValid())
 		{
 			(*AssetPtr)->PackageId = PackageId;
@@ -380,7 +386,11 @@ void FIoStoreLoader::ProcessContainerHeader(const FIoContainerHeader& Header, co
 				uint32 NumSoftRefs = ArrayHeader[0];
 				uint32 OffsetToData = ArrayHeader[1];
 
-				TSharedPtr<FIoStoreAssetInfo>* AssetPtr = ChunkIdToAsset.Find(PackageChunkId);
+				// Per-container lookup, same reason as the hard-deps path above —
+				// otherwise soft deps land on whichever container's asset won the
+				// shared map at lookup time.
+				TSharedPtr<FIoStoreAssetInfo> LocalSoftAsset = LocalChunkMap.FindRef(PackageChunkId);
+				TSharedPtr<FIoStoreAssetInfo>* AssetPtr = LocalSoftAsset.IsValid() ? &LocalSoftAsset : nullptr;
 				if (AssetPtr && AssetPtr->IsValid())
 				{
 					const int64 RequiredSize = (int64)OffsetToData + (int64)NumSoftRefs * sizeof(uint32);
@@ -460,6 +470,11 @@ void FIoStoreLoader::ComputeInclusiveSizes()
 			TSet<FPackageId> Visited;
 			TArray<TSharedPtr<FIoStoreAssetInfo>> Stack;
 
+			// Same-container lookup avoids the .o vs .utoc size mismatch. Captured
+			// once per Root — ContainerChunkMaps is immutable after load completes.
+			const TMap<FIoChunkId, TSharedPtr<FIoStoreAssetInfo>>* RootLocalMap =
+				ContainerChunkMaps.Find(Root->ContainerName);
+
 			Visited.Add(Root->PackageId);
 			Stack.Add(Root);
 
@@ -479,12 +494,29 @@ void FIoStoreLoader::ComputeInclusiveSizes()
 						continue;
 					}
 
-					const TSharedPtr<FIoStoreAssetInfo>* DepAsset = PackageIdToAsset.Find(Dep.PackageId);
-					if (DepAsset && DepAsset->IsValid())
+					// Prefer the dep variant from Root's own container so size attribution
+					// is stable regardless of which container won the shared PackageIdToAsset.
+					TSharedPtr<FIoStoreAssetInfo> DepAsset;
+					if (RootLocalMap)
 					{
-						InclusiveSize += (*DepAsset)->Size;
-						InclusiveCompressed += (*DepAsset)->CompressedSize;
-						Stack.Add(*DepAsset);
+						const FIoChunkId DepChunkId = CreatePackageDataChunkId(Dep.PackageId);
+						if (const TSharedPtr<FIoStoreAssetInfo>* Local = RootLocalMap->Find(DepChunkId); Local && Local->IsValid())
+						{
+							DepAsset = *Local;
+						}
+					}
+					if (!DepAsset.IsValid())
+					{
+						if (const TSharedPtr<FIoStoreAssetInfo>* Global = PackageIdToAsset.Find(Dep.PackageId); Global && Global->IsValid())
+						{
+							DepAsset = *Global;
+						}
+					}
+					if (DepAsset.IsValid())
+					{
+						InclusiveSize += DepAsset->Size;
+						InclusiveCompressed += DepAsset->CompressedSize;
+						Stack.Add(MoveTemp(DepAsset));
 					}
 				}
 			}
@@ -780,6 +812,15 @@ bool FIoStoreLoader::LoadAllContainersWithProgress(const FString& DirectoryPath,
 					return true;
 				});
 
+				// Per-container chunkId map for stable dep attribution in ProcessContainerHeader.
+				// Built here so it's populated before any concurrent task can overwrite the shared map.
+				TMap<FIoChunkId, TSharedPtr<FIoStoreAssetInfo>> LocalChunkMap;
+				LocalChunkMap.Reserve(LocalAssets.Num());
+				for (const TSharedPtr<FIoStoreAssetInfo>& Asset : LocalAssets)
+				{
+					LocalChunkMap.Add(Asset->ChunkId, Asset);
+				}
+
 				{
 					FScopeLock Lock(&SharedDataLock);
 					AllAssets.Reserve(AllAssets.Num() + LocalAssets.Num());
@@ -789,6 +830,9 @@ bool FIoStoreLoader::LoadAllContainersWithProgress(const FString& DirectoryPath,
 						ChunkIdToAsset.Add(Asset->ChunkId, Asset);
 						AllAssets.Add(MoveTemp(Asset));
 					}
+					// Persist the per-container map for ComputeInclusiveSizes — key matches
+					// Asset->ContainerName (DisplayContainerName includes the extension).
+					ContainerChunkMaps.Add(DisplayContainerName, LocalChunkMap);
 				}
 
 				FIoChunkId ContainerHeaderChunkId = CreateIoChunkId(Adapter->GetContainerId().Value(), 0, EIoChunkType::ContainerHeader);
@@ -832,7 +876,7 @@ bool FIoStoreLoader::LoadAllContainersWithProgress(const FString& DirectoryPath,
 						if (!HeaderReader.IsError() && !HeaderReader.IsCriticalError())
 						{
 							FScopeLock Lock(&SharedDataLock);
-							ProcessContainerHeader(Header, ContainerName);
+							ProcessContainerHeader(Header, ContainerName, LocalChunkMap);
 							UE_LOGF(LogIoStoreDependencyViewer, Display, "    Container header loaded: %d packages", Header.PackageIds.Num());
 							bHeaderLoaded = true;
 						}
@@ -865,7 +909,7 @@ bool FIoStoreLoader::LoadAllContainersWithProgress(const FString& DirectoryPath,
 						MaxHeaderRetries, *ContainerName);
 
 					FScopeLock Lock(&FailedHeaderLoadsLock);
-					FailedHeaderLoads.Add({ContainerName, AdapterForRetry, ContainerHeaderChunkId});
+					FailedHeaderLoads.Add({ContainerName, AdapterForRetry, ContainerHeaderChunkId, MoveTemp(LocalChunkMap)});
 				}
 			});
 		};
@@ -1045,7 +1089,7 @@ bool FIoStoreLoader::LoadAllContainersWithProgress(const FString& DirectoryPath,
 						if (!HeaderReader.IsError() && !HeaderReader.IsCriticalError())
 						{
 							FScopeLock Lock(&SharedDataLock);
-							ProcessContainerHeader(Header, Failed.ContainerName);
+							ProcessContainerHeader(Header, Failed.ContainerName, Failed.LocalChunkMap);
 							UE_LOGF(LogIoStoreDependencyViewer, Display,
 								"  Final retry succeeded for %ls: %d packages",
 								*Failed.ContainerName, Header.PackageIds.Num());
@@ -1223,6 +1267,35 @@ bool FIoStoreLoader::LoadAllContainersWithProgress(const FString& DirectoryPath,
 		Callbacks.OnProgressText(TEXT("Computing dependency sizes..."));
 	}
 	if (Callbacks.OnTick) { Callbacks.OnTick(); }
+	// Canonicalize PackageIdToAsset deterministically. Container load tasks complete in
+	// non-deterministic order (especially in partial-download mode where header fetches
+	// vary by network latency), so the natural last-writer-wins .Add inside
+	// ProcessContainerHeader yielded a different winner across runs. Sort by
+	// (ContainerName, ChunkId) ascending and rebuild last-wins — the lexicographically
+	// last container (e.g. ".utoc" beats ".o.utoc") becomes the canonical asset for the
+	// packageId, and cross-container dep size fallback is stable.
+	{
+		TArray<TSharedPtr<FIoStoreAssetInfo>> SortedAssets = AllAssets;
+		// Invalid shared_ptr entries sort to the end (treated as greater than valid).
+		// ChunkId comparison uses FIoChunkId::operator< (memcmp-based, no allocation).
+		SortedAssets.Sort([](const TSharedPtr<FIoStoreAssetInfo>& A, const TSharedPtr<FIoStoreAssetInfo>& B)
+		{
+			if (!A.IsValid()) return false;
+			if (!B.IsValid()) return true;
+			if (A->ContainerName != B->ContainerName) return A->ContainerName < B->ContainerName;
+			return A->ChunkId < B->ChunkId;
+		});
+		PackageIdToAsset.Empty();
+		PackageIdToAsset.Reserve(AllAssets.Num());
+		for (const TSharedPtr<FIoStoreAssetInfo>& Asset : SortedAssets)
+		{
+			if (Asset.IsValid() && Asset->PackageId.IsValid())
+			{
+				PackageIdToAsset.Add(Asset->PackageId, Asset);
+			}
+		}
+	}
+
 	UE_LOGF(LogIoStoreDependencyViewer, Display, "Computing inclusive dep sizes...");
 	ComputeInclusiveSizes();
 
@@ -1378,6 +1451,15 @@ void FIoStoreLoader::ProcessOnDemandContainerView(const ContainerViewT& Containe
 		}
 	}
 
+	// Per-container chunkId map. Built before publish so ProcessContainerHeader (below) attributes
+	// deps to this container's assets even if a concurrent task overwrites the shared map.
+	TMap<FIoChunkId, TSharedPtr<FIoStoreAssetInfo>> LocalChunkMap;
+	LocalChunkMap.Reserve(LocalAssets.Num());
+	for (const TSharedPtr<FIoStoreAssetInfo>& Asset : LocalAssets)
+	{
+		LocalChunkMap.Add(Asset->ChunkId, Asset);
+	}
+
 	{
 		FScopeLock Lock(&SharedDataLock);
 		AllAssets.Reserve(AllAssets.Num() + LocalAssets.Num());
@@ -1387,6 +1469,8 @@ void FIoStoreLoader::ProcessOnDemandContainerView(const ContainerViewT& Containe
 			ChunkIdToAsset.Add(Asset->ChunkId, Asset);
 			AllAssets.Add(MoveTemp(Asset));
 		}
+		// Persist for ComputeInclusiveSizes — key matches Asset->ContainerName.
+		ContainerChunkMaps.Add(DisplayContainerName, LocalChunkMap);
 	}
 
 	FIoBuffer ContainerHeaderData;
@@ -1508,7 +1592,7 @@ void FIoStoreLoader::ProcessOnDemandContainerView(const ContainerViewT& Containe
 
 			{
 				FScopeLock Lock(&SharedDataLock);
-				ProcessContainerHeader(ContainerHeader, ContainerName);
+				ProcessContainerHeader(ContainerHeader, ContainerName, LocalChunkMap);
 			}
 		}
 		else
