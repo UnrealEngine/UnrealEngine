@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Interfaces/IAssetProcessor.h"
 
 class FJsonObject;
 struct FAssetData;
@@ -50,6 +51,20 @@ void SetMetadataWithDisplayString(
  * @param Enum      Enum whose enumerators are iterated
  */
 void PopulateFromEnum(TMap<FString, FString>& OutMap, const UEnum* Enum);
+
+/**
+ * Builds a fast-path caption request from asset-registry metadata plus a minimal placeholder media
+ * blob (a tiny identity JSON), then invokes OnRequestComplete. Reads only FAssetData, never loading
+ * the asset; the placeholder exists only to satisfy the caption API, while the metadata is the signal.
+ *
+ * @param InAsset             Asset being captioned
+ * @param Metadata            Structured metadata for the asset (typically a processor's GetMetadata result)
+ * @param OnRequestComplete   Completion invoked with the built request
+ */
+void CompleteMetadataCaptionRequest(
+	const TSharedRef<const FAssetData>& InAsset,
+	TSharedPtr<FJsonObject> Metadata,
+	FOnRequestComplete OnRequestComplete);
 
 /**
  * Register the build in asset processor that ship with this plugin

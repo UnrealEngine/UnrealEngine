@@ -29,6 +29,7 @@ public class SemanticSearch : ModuleRules
 				"Json",
 				"JsonUtilities",
 				"LevelEditor",
+				"Niagara",
 				"PCG",
 				"PhysicsCore",
 				"Projects",

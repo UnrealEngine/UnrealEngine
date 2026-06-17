@@ -32,6 +32,10 @@
 	],
 	"Plugins": [
 		{
+			"Name": "Niagara",
+			"Enabled": true
+		},
+		{
 			"Name": "PCG",
 			"Enabled": true
 		}
