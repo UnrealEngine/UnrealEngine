@@ -290,7 +290,14 @@ namespace MeshMedialAxisSamplingLocals
 		// Apply accumulated triangle modifications
 		Skeleton.ClusterTriangles.SetNum(Algo::RemoveIf(Skeleton.ClusterTriangles,
 			[&TrianglesToRemove](const FIndex3i& Tri) { return TrianglesToRemove.Contains(Tri); }), EAllowShrinking::No);
-		Skeleton.ClusterTriangles.Append(TrianglesToAdd);
+		for (const FIndex3i& Tri : TrianglesToAdd)
+		{
+			// only add the tri if it hasn't already been marked for removal, e.g. due to a chain of splits adding+removing a tri above
+			if (!TrianglesToRemove.Contains(Tri))
+			{
+				Skeleton.ClusterTriangles.Add(Tri);
+			}
+		}
 	}
 
 	// Shared re-clustering helper: reassign vertices near split edges to new intermediate clusters
