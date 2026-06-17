@@ -128,6 +128,10 @@ void FLociEmbeddingProvider::GenerateCaptionAsync(
 			Request.ModelConfig->SetStringField(TEXT("model_name"), ModelName);
 		}
 	}
+
+	const int64 TokenCost = EstimateCaptionTokenCost(Request);
+	UE_LOGF(LogSemanticSearch, Verbose, "Caption request token estimate: %lld (%ls)",
+		TokenCost, *Request.AssetPath);
 	
 	// Build multipart body for caption request
 	FString Boundary;
@@ -160,7 +164,8 @@ void FLociEmbeddingProvider::GenerateCaptionAsync(
 					}
 				}
 			}
-		});
+		},
+		TokenCost);
 }
 
 void FLociEmbeddingProvider::GenerateEmbeddingAsync(

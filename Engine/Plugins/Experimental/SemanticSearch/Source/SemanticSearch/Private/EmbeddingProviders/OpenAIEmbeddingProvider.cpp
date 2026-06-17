@@ -258,6 +258,10 @@ void FOpenAIEmbeddingProvider::GenerateCaptionAsync(
 	Http->SetHeader(TEXT("Authorization"), FString::Printf(TEXT("Bearer %s"), *Config.CaptioningApiKey));
 	Http->SetContentAsString(PayloadStr);
 
+	const int64 TokenCost = EstimateCaptionTokenCost(Request);
+	UE_LOGF(LogSemanticSearch, Verbose, "Caption request token estimate: %lld (%ls)",
+		TokenCost, *Request.AssetPath);
+
 	DispatchHttpJsonRequest<FCaptionResponse>(Http, HttpClient.GetCaptionQueue(), RequestOwner, MoveTemp(InOnComplete),
 		[](const TSharedRef<FJsonObject>& Json, FCaptionResponse& Response)
 		{
@@ -331,7 +335,8 @@ void FOpenAIEmbeddingProvider::GenerateCaptionAsync(
 					}
 				}
 			}
-		});
+		},
+		TokenCost);
 }
 
 void FOpenAIEmbeddingProvider::GenerateEmbeddingAsync(

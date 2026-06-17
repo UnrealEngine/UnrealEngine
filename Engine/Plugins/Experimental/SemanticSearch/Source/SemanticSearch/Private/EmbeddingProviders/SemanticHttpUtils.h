@@ -9,6 +9,7 @@
 #include "Dom/JsonObject.h"
 #include "HttpRetrySystem.h"
 #include "HybridSearchIndex.h"
+#include "Interfaces/IEmbeddingProvider.h"
 #include "Interfaces/IHttpRequest.h"
 #include "Interfaces/IHttpResponse.h"
 #include "SemanticSearchModule.h"
@@ -22,47 +23,86 @@
 namespace UE::SemanticSearch::Private
 {
 
+// Approximation knobs for the caption queue's token budget. Not surfaced through
+// USemanticSearchSettings — bump in-place if the upstream provider tier changes.
+inline constexpr int64 GCaptionSystemPromptTokenCost = 512;
+inline constexpr int64 GCaptionImageTokenCost        = 512;
+inline constexpr int64 GCaptionVideoTokenCost        = 512;
+inline constexpr int64 GCaptionAudioTokenCost        = 512;
+inline constexpr float GCaptionCharsPerToken         = 3.5f;
+inline constexpr int64 GCaptionMaxConcurrentTokens   = 15000000;
+
 /**
  * Async-friendly concurrency limiter for HTTP requests.
- * Limits the number of in-flight requests and queues excess for later dispatch.
+ *
+ * Two independent gates: a concurrent-request count and, optionally, a concurrent
+ * in-flight token budget. The token gate is disabled when MaxConcurrentTokens <= 0
+ * (the default), so embed-queue callers retain today's request-count-only behavior.
  */
 struct FThrottledRequestQueue
 {
-	FCriticalSection Lock;
-	TQueue<TFunction<void()>> PendingRequests;
-	int32 InFlightCount = 0;
-	int32 MaxConcurrent = 8;
+	struct FQueueEntry
+	{
+		int64 TokenCost;
+		TFunction<void()> Dispatch;
+	};
 
-	/** Try to dispatch a request. If at capacity, queues it for later. */
-	inline void Enqueue(TFunction<void()>&& DispatchFn)
+	FCriticalSection Lock;
+	TQueue<FQueueEntry> PendingRequests;
+	int32 InFlightCount = 0;
+	int64 InFlightTokens = 0;
+	int32 MaxConcurrent = 8;
+	int64 MaxConcurrentTokens = 0;  // 0 = token gate disabled
+
+	bool CanDispatchLocked(int64 TokenCost) const
+	{
+		if (InFlightCount >= MaxConcurrent) return false;
+		if (MaxConcurrentTokens <= 0)       return true;
+		if (InFlightCount == 0)             return true;  // never starve a lone oversized request
+		return (InFlightTokens + TokenCost) <= MaxConcurrentTokens;
+	}
+
+	/** Try to dispatch a request. If at capacity (either gate), queues it for later. */
+	inline void Enqueue(int64 TokenCost, TFunction<void()>&& DispatchFn)
 	{
 		FScopeLock ScopeLock(&Lock);
-		if (InFlightCount < MaxConcurrent)
+		if (CanDispatchLocked(TokenCost))
 		{
 			++InFlightCount;
+			InFlightTokens += TokenCost;
 			DispatchFn();
 		}
 		else
 		{
-			PendingRequests.Enqueue(MoveTemp(DispatchFn));
+			PendingRequests.Enqueue(FQueueEntry{ TokenCost, MoveTemp(DispatchFn) });
 		}
 	}
 
-	/** Called when a request completes. Dispatches next queued request if any. */
-	inline void OnRequestComplete()
+	/**
+	 * Called when a request completes. Returns the slot + token cost to the pool and dispatches
+	 * as many queued requests as the freed capacity allows (one slot may unblock several small
+	 * token-gated requests).
+	 */
+	inline void OnRequestComplete(int64 TokenCost = 0)
 	{
-		TFunction<void()> Next;
+		TArray<TFunction<void()>> ToDispatch;
 		{
 			FScopeLock ScopeLock(&Lock);
-			if (!PendingRequests.Dequeue(Next))
+			--InFlightCount;
+			InFlightTokens -= TokenCost;
+
+			FQueueEntry Head;
+			while (PendingRequests.Peek(Head) && CanDispatchLocked(Head.TokenCost))
 			{
-				--InFlightCount;
+				PendingRequests.Dequeue(Head);
+				++InFlightCount;
+				InFlightTokens += Head.TokenCost;
+				ToDispatch.Add(MoveTemp(Head.Dispatch));
 			}
-			// else: InFlightCount stays the same — one finished, one starting
 		}
-		if (Next)
+		for (TFunction<void()>& Fn : ToDispatch)
 		{
-			Next();
+			Fn();
 		}
 	}
 
@@ -71,9 +111,43 @@ struct FThrottledRequestQueue
 	{
 		FScopeLock ScopeLock(&Lock);
 		PendingRequests.Empty();
-		UE_LOGF(LogSemanticSearch, Log, "Cancelled pending HTTP requests (InFlight: %d)", InFlightCount);
+		UE_LOGF(LogSemanticSearch, Log, "Cancelled pending HTTP requests (InFlight: %d, InFlightTokens: %lld)",
+			InFlightCount, InFlightTokens);
 	}
 };
+
+/**
+ * Cheap approximation of the token cost of a caption request. Used by the caption queue's
+ * token gate. Image/video/audio media are charged a fixed per-payload cost (we don't probe
+ * duration in v1); text/JSON media is charged by byte count / GCaptionCharsPerToken.
+ * Asset path / type / metadata are intentionally not counted — small enough to ignore.
+ */
+inline int64 EstimateCaptionTokenCost(const FCaptionRequest& Request)
+{
+	int64 Tokens = GCaptionSystemPromptTokenCost;
+
+	for (const FAssetMedia& Media : Request.AssetMedia)
+	{
+		if (Media.MimeType.StartsWith(TEXT("image/")))
+		{
+			Tokens += GCaptionImageTokenCost;
+		}
+		else if (Media.MimeType.StartsWith(TEXT("video/")))
+		{
+			Tokens += GCaptionVideoTokenCost;
+		}
+		else if (Media.MimeType.StartsWith(TEXT("audio/")))
+		{
+			Tokens += GCaptionAudioTokenCost;
+		}
+		else if (Media.MimeType.StartsWith(TEXT("text/")) || Media.MimeType == TEXT("application/json"))
+		{
+			Tokens += FMath::CeilToInt(Media.Data.Num() / GCaptionCharsPerToken);
+		}
+	}
+
+	return Tokens;
+}
 
 /**
  * Shared HTTP plumbing for embedding providers: owns the FHttpRetrySystem manager and the
@@ -91,7 +165,9 @@ public:
 			FHttpRetrySystem::RetryTimeoutRelativeSeconds(RetryTimeoutSeconds)))
 	{
 		CaptionQueue.MaxConcurrent = MaxConcurrentCaption;
+		CaptionQueue.MaxConcurrentTokens = GCaptionMaxConcurrentTokens;
 		EmbedQueue.MaxConcurrent = MaxConcurrentEmbed;
+		// EmbedQueue.MaxConcurrentTokens stays 0 — token gate is caption-only.
 	}
 
 	/** Build a client snapshotting retry/concurrency knobs from USemanticSearchSettings. */
@@ -318,7 +394,8 @@ inline void DispatchHttpJsonRequest(
 	FThrottledRequestQueue& Queue,
 	DerivedData::FRequestOwner* RequestOwner,
 	OnCompleteT&& InOnComplete,
-	BodyParserT&& ParseBody)
+	BodyParserT&& ParseBody,
+	int64 TokenCost = 0)
 {
 	// Short-circuit when the owner has already been canceled.
 	if (RequestOwner && RequestOwner->IsCanceled())
@@ -335,7 +412,7 @@ inline void DispatchHttpJsonRequest(
 	auto OnComplete = MakeShared<OnCompleteT>(MoveTemp(InOnComplete));
 
 	Http->OnProcessRequestComplete().BindLambda(
-		[&Queue, OnComplete, CanceledBeforeSendFlag, ParseBody = Forward<BodyParserT>(ParseBody)]
+		[&Queue, OnComplete, CanceledBeforeSendFlag, TokenCost, ParseBody = Forward<BodyParserT>(ParseBody)]
 		(FHttpRequestPtr /*Req*/, FHttpResponsePtr Resp, bool bConnected)
 		{
 			if (CanceledBeforeSendFlag->load(std::memory_order_acquire))
@@ -350,7 +427,7 @@ inline void DispatchHttpJsonRequest(
 				return;
 			}
 
-			Queue.OnRequestComplete();
+			Queue.OnRequestComplete(TokenCost);
 			(*OnComplete)(ParseHttpJsonResponse<ResponseT>(Resp, bConnected, ParseBody));
 		});
 
@@ -359,19 +436,19 @@ inline void DispatchHttpJsonRequest(
 		// Create DDC request wrapper immediately so Begin() runs in the caller's barrier context.
 		TRefCountPtr<FSemanticHttpRequest> DdcRequest =
 			new FSemanticHttpRequest(Http, *RequestOwner, CanceledBeforeSendFlag);
-		Queue.Enqueue([&Queue, DdcRequest]()
+		Queue.Enqueue(TokenCost, [&Queue, DdcRequest, TokenCost]()
 		{
 			if (!DdcRequest->Start())
 			{
 				// Start was a no-op because Cancel() already fired; release the slot
 				// the queue handed to us so pending requests can dispatch.
-				Queue.OnRequestComplete();
+				Queue.OnRequestComplete(TokenCost);
 			}
 		});
 	}
 	else
 	{
-		Queue.Enqueue([Http]() { Http->ProcessRequest(); });
+		Queue.Enqueue(TokenCost, [Http]() { Http->ProcessRequest(); });
 	}
 }
 
