@@ -5588,6 +5588,10 @@ void FAssetDataGatherer::ConsumeCacheFiles(TArray<UE::AssetDataGather::Private::
 		Count += Payload.NumAssets;
 	}
 
+	// Track the total cached asset count so the registry can pre-size its State containers ahead of
+	// ingestion (avoids rehashing as the multi-million-entry maps grow). This is the exact asset count.
+	NumAssetsFromDiskCache.fetch_add(Count, std::memory_order_relaxed);
+
 	if (Count == 0)
 	{
 		return;

@@ -3422,6 +3422,26 @@ void FAssetRegistryState::SetAssetDatas(TConstArrayView<FAssetData*> AssetDatas,
 	}
 }
 
+void FAssetRegistryState::ReserveForGather(const int32 InNumAssets)
+{
+	if (InNumAssets <= 0)
+	{
+		return;
+	}
+	// CachedAssets is the per-asset set that grows from 0 -> InNumAssets and is the dominant rehash cost.
+	// Use Empty(ReservedSize) rather than Reserve(): it is the one pre-sizing API common to both
+	// FAssetDataMap variants (TSet when !UE_ASSETREGISTRY_INDIRECT_ASSETDATA_POINTERS, and the custom
+	// index-based container when it is on -- the latter has no Reserve). This only runs while the State is
+	// empty (callers gate on GetNumAssets() == 0), so emptying discards nothing and just pre-sizes.
+	CachedAssets.Empty(InNumAssets);
+	// CachedDependsNodes is keyed per asset identifier (roughly asset-scale), so it benefits similarly.
+	CachedDependsNodes.Reserve(InNumAssets);
+
+	// NOTE: the by-package, by-path, by-class, and by-tag accelerator maps -- and CachedPackageData -- are
+	// keyed by far fewer distinct keys (packages/paths/classes) than there are assets, so reserving them
+	// to InNumAssets would over-allocate badly -> leave those to grow naturally.
+}
+
 void FAssetRegistryState::AddAssetData(FAssetData* AssetData)
 {
 	using namespace UE::AssetRegistry::Private;

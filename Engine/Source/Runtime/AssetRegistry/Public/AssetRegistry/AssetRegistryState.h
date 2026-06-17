@@ -607,6 +607,13 @@ public:
 	/** Returns the number of assets in this state */
 	int32 GetNumAssets() const;
 
+	/**
+	 * Reserve the per-asset/per-node State containers to the expected final asset count before a large
+	 * gather, to avoid repeated rehash/realloc as they grow from empty over millions of inserts. Safe to
+	 * over-estimate (extra capacity only); a no-op if InNumAssets <= 0.
+	 */
+	ASSETREGISTRY_API void ReserveForGather(int32 InNumAssets);
+
 	/** Returns the number of packages in this state */
 	int32 GetNumPackages() const;
 

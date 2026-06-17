@@ -653,6 +653,12 @@ private:
 	double AdditionalMountSearchStartTime = 0.0f;
 	/** Flag to indicate if we used an initial async search */
 	bool bInitialSearchStarted = false;
+#if WITH_EDITOR
+	/** One-shot guard: whether we have reserved the State containers for the initial gather yet. Editor-only:
+	 *  the reserve-ahead path in TickGatherer that consumes it is compiled only under WITH_EDITOR, so the
+	 *  member must be too (otherwise it is an unused private field under clang -Werror in non-editor targets). */
+	bool bReservedForInitialGather = false;
+#endif
 	/** Flag to indicate Initialize() has run to completion */
 	bool bInitializationComplete = false;
 	/** Flag to indicate if the initial background search has completed. All access are relaxed because

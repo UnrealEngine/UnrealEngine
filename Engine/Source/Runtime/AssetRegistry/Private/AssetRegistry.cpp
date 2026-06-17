@@ -194,6 +194,29 @@ namespace UE::AssetRegistry::Impl
 		TEXT("AssetRegistry.MaxSecondsPerFrame"),
 		UE::AssetRegistry::Impl::MaxSecondsPerFrame,
 		TEXT("Maximum amount of time allowed for Asset Registry processing, in seconds"));
+
+	/** Reserve the per-asset AssetRegistryState containers to the expected total asset count before the initial gather ingests them, avoiding
+	 * repeated rehash/realloc of the multi-million-entry hash tables as they grow from empty--a large fraction of the time spent ingesting a big
+	 * on-disk asset registry on editor startup. The size comes from the asset count the gatherer loaded from its on-disk cache (regenerated every
+	 * run, so it self-corrects with no extra persisted value); a cold run with no cache yet falls back to a package-based estimate. This is a pure
+	 * performance hint with graceful fallback: a low estimate only costs some container growth, a high one a little transient memory. Enabled by
+	 * default; set to 0 to restore unreserved growth.
+	*/
+	bool bReserveStateForInitialGather = true;
+	static FAutoConsoleVariableRef CVarAssetRegistryReserveStateForInitialGather(
+		TEXT("AssetRegistry.ReserveStateForInitialGather"),
+		bReserveStateForInitialGather,
+		TEXT("If true (default), reserve AssetRegistryState containers to the estimated total asset count before the initial gather to avoid repeated rehashing during ingestion."));
+	int32 ReserveStateMinAssets = 100000;
+	static FAutoConsoleVariableRef CVarAssetRegistryReserveStateMinAssets(
+		TEXT("AssetRegistry.ReserveStateMinAssets"),
+		ReserveStateMinAssets,
+		TEXT("Only apply AssetRegistry.ReserveStateForInitialGather when the estimated total asset count exceeds this threshold."));
+	float ReserveStateHeadroomMultiplier = 1.1f;
+	static FAutoConsoleVariableRef CVarAssetRegistryReserveStateHeadroomMultiplier(
+		TEXT("AssetRegistry.ReserveStateHeadroomMultiplier"),
+		ReserveStateHeadroomMultiplier,
+		TEXT("Multiplier applied to the reserved AssetRegistryState capacity, leaving headroom for assets added since the cache was written. Default 1.1."));
 	float MaxSecondsPerTickBackgroundThread = -1.f;
 	static FAutoConsoleVariableRef CVarAssetRegistryMaxSecondsPerTickBackgroundThread(
 		TEXT("AssetRegistry.MaxSecondsPerTickBackgroundThread"),
@@ -5071,6 +5094,47 @@ Impl::EGatherStatus FAssetRegistryImpl::TickGatherer(Impl::FTickContext& TickCon
 	}
 
 	ConditionalRetryGatherAssetsForGameThread(TickContext);
+
+#if WITH_EDITOR
+	// For projects with millions of assets, growing the registry State hash tables from empty during
+	// ingestion causes repeated rehash/realloc. Reserve them ONCE, while still empty, to the asset count
+	// the gatherer has loaded from its on-disk cache. That cache is regenerated every run and is the
+	// natural persistence for this count -- no separate value or user-setting needs to be stored -- and
+	// GetNumAssetsFromDiskCache() is the exact asset count (not packages, which the State is not keyed by).
+	// A cold run with no cache yet falls back to a package-based estimate. Pure perf hint: an under-
+	// estimate just costs some container growth, an over-estimate a little transient memory.
+	if (bReserveStateForInitialGather && !bReservedForInitialGather && State.GetNumAssets() == 0
+		&& BackgroundResults.Assets.Num() > 0)
+	{
+		bReservedForInitialGather = true;
+		int32 ReserveTo = 0;
+		const int32 CachedAssetCount = GlobalGatherer->GetNumAssetsFromDiskCache();
+		if (CachedAssetCount >= ReserveStateMinAssets)
+		{
+			// Apply a small headroom multiplier for assets added since the cache was written.
+			// Cast to float explicitly: the int32->float promotion is intentional here (a perf hint, exactness
+			// is not required) and clang treats the implicit form as -Wimplicit-int-float-conversion under -Werror.
+			ReserveTo = FMath::CeilToInt(static_cast<float>(CachedAssetCount) * ReserveStateHeadroomMultiplier);
+		}
+		else
+		{
+			// Cold run (no/partial cache): the only figure available now is the gatherer's remaining
+			// files-to-search (packages). Scale it up to roughly cover multiple assets per package.
+			const int32 PackageEstimate = FMath::Max(0, TickContext.ResultContext.NumFilesToSearch);
+			if (PackageEstimate >= ReserveStateMinAssets)
+			{
+				ReserveTo = PackageEstimate * 2;
+			}
+		}
+		if (ReserveTo > 0)
+		{
+			State.ReserveForGather(ReserveTo);
+			UE_LOGF(LogAssetRegistry, Display,
+				"Reserved AssetRegistryState for ~%d assets ahead of initial gather (cached asset count %d).",
+				ReserveTo, CachedAssetCount);
+		}
+	}
+#endif
 
 	bool bRetryAssetGathering = true;
 	int32 OriginalDeferredAssetsCount = 0;

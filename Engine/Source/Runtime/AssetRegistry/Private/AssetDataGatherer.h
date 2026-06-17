@@ -226,6 +226,9 @@ public:
 		UE::AssetDataGather::FResultContext& OutContext);
 	/** Get diagnostics for telemetry or logging. */
 	FAssetGatherDiagnostics GetDiagnostics();
+	/** Total number of assets loaded from the on-disk cache so far (used to pre-size the registry State
+	 *  before ingestion). Thread-safe; may be 0 before the cache has been consumed or on a cold run. */
+	int32 GetNumAssetsFromDiskCache() const;
 	/** Gets just the Assets, AssetsForGameThread, Dependencies, and DependenciesForGameThread from the data gatherer. */
 	void GetPackageResults(UE::AssetDataGather::FResults& InOutResults);
 	/**
@@ -563,6 +566,10 @@ private:
 	int32 NumPathsToSearchAtLastSyncPoint;
 	/** The total number of files in the search results that were read from the cache. */
 	int32 NumCachedAssetFiles = 0;
+	/** Total assets consumed from the on-disk cache (summed across ConsumeCacheFiles). Atomic because it
+	 *  is written under TickLock but read lock-free by GetNumAssetsFromDiskCache(). Exact asset count
+	 *  (not packages), which is what the registry State containers are keyed by. */
+	std::atomic<int32> NumAssetsFromDiskCache{ 0 };
 	/** The total number of files in the search results that were not in the cache and were read by parsing the file. */
 	int32 NumUncachedAssetFiles = 0;
 	/** The total number of files in the search results that were not in the cache and are currently being read off disk. */
@@ -671,4 +678,9 @@ inline bool FAssetDataGatherer::IsGatherOnGameThreadOnly() const
 inline void FAssetDataGatherer::SetIsAdditionalMountSearchInProgress(bool bIsInProgress)
 {
 	bIsAdditionalMountSearchInProgress.store(bIsInProgress, std::memory_order_relaxed);
+}
+
+inline int32 FAssetDataGatherer::GetNumAssetsFromDiskCache() const
+{
+	return NumAssetsFromDiskCache.load(std::memory_order_relaxed);
 }
