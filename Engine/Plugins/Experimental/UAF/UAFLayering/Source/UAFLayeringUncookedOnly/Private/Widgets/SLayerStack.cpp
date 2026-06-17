@@ -538,6 +538,10 @@ void SLayerStack::OnProviderStructPicked(const UScriptStruct* PickedStruct, bool
 
 void SLayerStack::OnLayerLayoutChanged()
 {
+	// Dismiss any open transient menus that may be parented under the row widgets we are about to regenerate.
+	// Closing them now, while the rows are still valid, avoids any potential touching of freed state during a deferred teardown.
+	FSlateApplication::Get().DismissAllMenus();
+	
 	CacheLayersForList();
 	LayerListView->RebuildList();
 }
