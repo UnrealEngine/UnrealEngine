@@ -122,6 +122,13 @@ public:
 	/** Notify the module upon discovering a use of an experimental feature. */
 	virtual void NotifyUseOfExperimentalFeature() = 0;
 
+	/**
+	 * Notify the module upon discovering a use of a @deprecated definition that originates from
+	 * outside Verse source - e.g. a serialized reference (placed asset/level) to a @deprecated
+	 * Verse class. QualifiedDefinitionName is the fully-qualified Verse name of the definition.
+	 */
+	virtual void NotifyUseOfDeprecatedFeature(FUtf8String QualifiedDefinitionName) = 0;
+
 	/** Suppress the given set of diagnostics during subsequent builds */
 	virtual void SetDiagnosticsToSuppress(TArray<uint16>&& ReferenceCodes) = 0;
 
