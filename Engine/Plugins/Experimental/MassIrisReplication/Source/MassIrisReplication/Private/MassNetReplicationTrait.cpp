@@ -99,14 +99,9 @@ bool UMassNetReplicationTrait::ValidateTemplate(const FMassEntityTemplateBuildCo
 		return false;
 	}
 
-	// Verify the template has FTransformFragment (required for world location).
-	if (!BuildContext.HasFragment<FTransformFragment>())
-	{
-		UE_LOG(LogMassIrisReplication, Error
-			, TEXT("UMassNetReplicationTrait: Template is missing FTransformFragment. "
-				 "Add a trait that provides FTransformFragment (e.g., Transform trait)."));
-		return false;
-	}
+	// FTransformFragment is required for the entity's world location (used by the Iris spatial
+	// relevancy/culling filter). 
+	OutTraitRequirements.Add(FTransformFragment::StaticStruct());
 
 	return true;
 }
