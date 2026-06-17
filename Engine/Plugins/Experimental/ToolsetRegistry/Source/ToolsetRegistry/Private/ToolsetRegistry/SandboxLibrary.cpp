@@ -2,6 +2,8 @@
 
 #include "ToolsetRegistry/SandboxLibrary.h"
 
+#if WITH_EDITOR
+
 #include "ToolsetRegistry/Module.h"
 #include "FileSandboxCoreMinimal.h"
 #include "Modules/ModuleManager.h"
@@ -211,3 +213,5 @@ namespace UE::ToolsetRegistry
 		return true;
 	}
 }
+
+#endif // WITH_EDITOR

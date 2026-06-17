@@ -3,9 +3,14 @@
 #pragma once
 
 #include "CoreMinimal.h"
+
+#if WITH_EDITOR
 #include "Types/SandboxedFileChangeInfo.h"
+#endif
 
 #define UE_API TOOLSETREGISTRY_API
+
+#if WITH_EDITOR
 
 namespace UE::ToolsetRegistry
 {
@@ -73,5 +78,7 @@ namespace UE::ToolsetRegistry
 		static UE_API bool DiscardFiles(const TArray<FString>& Files);
 	};
 }
+
+#endif // WITH_EDITOR
 
 #undef UE_API

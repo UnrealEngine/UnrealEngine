@@ -5,8 +5,10 @@
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
 #include "Delegates/IDelegateInstance.h"
+#if WITH_EDITOR
 #include "Editor.h"
 #include "Editor/EditorEngine.h"
+#endif
 #include "Logging/LogVerbosity.h"
 #include "Misc/Optional.h"
 #include "Misc/Variant.h"
@@ -248,6 +250,7 @@ namespace UE::ToolsetRegistry
 				MakeError(Message)).GetFuture();
 		}
 
+#if WITH_EDITOR
 		// While this tool runs, opt the editor out of "Use Less CPU when in Background" throttling
 		// so a backgrounded editor keeps ticking at full rate. Each in-flight tool adds its own
 		// opt-out delegate and removes it on completion; with no tools running the list is empty and
@@ -289,6 +292,9 @@ namespace UE::ToolsetRegistry
 				}
 				return Future.Get();
 			});
+#else
+		return (*FoundToolsetHandler)->ExecuteTool(ToolDescriptor.ToolName, JsonInput);
+#endif
 	}
 
 	void FToolsetRegistry::ForEachToolset(

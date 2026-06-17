@@ -1,5 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#if WITH_EDITOR
+
 #include "AgentSkillsTest.h"
 
 #include "CoreMinimal.h"
@@ -304,3 +306,5 @@ void FAgentSkillSpec::Define()
 }
 
 #endif
+
+#endif // WITH_EDITOR

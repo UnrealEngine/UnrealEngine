@@ -22,6 +22,8 @@
 
 #include "ToolCallAsyncResultTest.generated.h"
 
+#if WITH_EDITORONLY_DATA
+
 #if WITH_DEV_AUTOMATION_TESTS
 
 BEGIN_DEFINE_SPEC(
@@ -206,3 +208,5 @@ private:
 			});
 	}
 };
+
+#endif // WITH_EDITORONLY_DATA

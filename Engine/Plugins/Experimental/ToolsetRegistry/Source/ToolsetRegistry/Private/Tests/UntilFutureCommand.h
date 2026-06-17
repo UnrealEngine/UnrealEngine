@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include <concepts>
+#include <type_traits>
 
 #include "Async/Future.h"
 #include "Misc/AutomationTest.h"

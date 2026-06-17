@@ -28,7 +28,8 @@ namespace UE::ModelContextProtocol::Private
 {
 	UE::ToolsetRegistry::FToolsetRegistry* GetToolsetRegistry()
 	{
-		UToolsetRegistrySubsystem* Subsystem = GEditor ? GEditor->GetEditorSubsystem<UToolsetRegistrySubsystem>() : nullptr;
+		UToolsetRegistrySubsystem* Subsystem =
+			GEngine ? GEngine->GetEngineSubsystem<UToolsetRegistrySubsystem>() : nullptr;
 		return Subsystem ? &Subsystem->ToolsetRegistry : nullptr;
 	}
 

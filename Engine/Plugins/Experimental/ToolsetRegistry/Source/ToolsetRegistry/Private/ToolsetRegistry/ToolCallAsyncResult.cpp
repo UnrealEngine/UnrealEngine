@@ -128,6 +128,7 @@ void UToolCallAsyncResult::BroadcastOnCompleted()
 	OnCompleted.Clear();
 }
 
+#if WITH_EDITOR
 TSharedRef<FJsonObject> UToolCallAsyncResult::GetValueJsonSchemaImpl() const
 {
 	using namespace UE::ToolsetRegistry::Internal;
@@ -148,6 +149,7 @@ TSharedRef<FJsonObject> UToolCallAsyncResult::GetValueJsonSchema(
 	check(CDO);
 	return CDO->GetValueJsonSchemaImpl();
 }
+#endif
 
 UClass* UToolCallAsyncResult::MatchesProperty(TNotNull<const FProperty*> Property)
 {

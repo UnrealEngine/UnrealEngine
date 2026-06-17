@@ -13,7 +13,9 @@ TSharedPtr<FJsonValue> UToolCallAsyncResultVoid::GetValueAsJson() const
 	return bIsComplete ? MakeShared<FJsonValueNull>() : TSharedPtr<FJsonValue>();
 }
 
+#if WITH_EDITOR
 TSharedRef<FJsonObject> UToolCallAsyncResultVoid::GetValueJsonSchema()
 {
 	return UE::ToolsetRegistry::Internal::CreateJsonSchema(TEXT("Always null"), EJson::Null);
 }
+#endif
