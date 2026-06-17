@@ -2051,6 +2051,7 @@ void UGameEngine::Tick( float DeltaSeconds, bool bIdleMode )
 	{
 		if (!bRenderingSuspended)
 		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(PostRenderAllViewports);
 			// CPU/GPU synchronization is achieved by calling EndDrawingViewport. If no viewports are updated (because the game is hidden),
 			// we need to explicitly wait for the GPU to finish here, to prevent the CPU from submitting work faster than the GPU
 			// can process it, which leads to an unbounded accumulation of resources.

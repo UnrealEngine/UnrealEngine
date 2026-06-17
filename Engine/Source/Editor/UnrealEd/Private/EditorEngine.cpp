@@ -2415,6 +2415,7 @@ void UEditorEngine::Tick( float DeltaSeconds, bool bIdleMode )
 	if (!bAllWindowsHidden || bRunDrawWithEditorHidden)
 	{
 		// Some tasks can only be done once we finish all scenes/viewports
+		TRACE_CPUPROFILER_EVENT_SCOPE(PostRenderAllViewports);
 		GetRendererModule().PostRenderAllViewports();
 	}
 

@@ -828,6 +828,7 @@ FAudioDeviceHandle FAudioDeviceManager::GetActiveAudioDevice()
 
 void FAudioDeviceManager::UpdateActiveAudioDevices(bool bGameTicking)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(UpdateActiveAudioDevices);
 	// Before we kick off the next update make sure that we've finished the previous frame's update (this should be extremely rare)
 	if (GCVarEnableAudioThreadWait)
 	{

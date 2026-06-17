@@ -197,6 +197,8 @@ UDataflowSimulationManager::UDataflowSimulationManager()
 
 void UDataflowSimulationManager::Tick(float DeltaTime)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(UDataflowSimulationManager::Tick);
+
 	Super::Tick(DeltaTime);
 	
 	check(IsInGameThread());

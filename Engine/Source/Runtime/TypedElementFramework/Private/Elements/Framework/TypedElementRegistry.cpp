@@ -336,6 +336,7 @@ void UTypedElementRegistry::OnBeginFrame()
 
 void UTypedElementRegistry::OnEndFrame()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(UTypedElementRegistry::OnEndFrame);
 	NotifyElementListPendingChanges();
 	ProcessDeferredElementsToDestroy();
 

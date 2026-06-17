@@ -137,6 +137,8 @@ static FEngineChaosSettingsProvider GEngineChaosSettingsProvider;
 
 void UWorld::SetupPhysicsTickFunctions(float DeltaSeconds)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(SetupPhysicsTickFunctions);
+
 	StartPhysicsTickFunction.bCanEverTick = true;
 	StartPhysicsTickFunction.Target = this;
 	

@@ -590,6 +590,7 @@ void PollSystemCompilations()
 
 void INiagaraModule::OnWorldTickStart(UWorld* World, ELevelTick TickType, float DeltaSeconds)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(INiagaraModule::OnWorldTickStart);
 #if WITH_EDITOR
 	PollSystemCompilations();
 #endif
@@ -631,6 +632,7 @@ void INiagaraModule::OnPostGarbageCollect()
 
 void INiagaraModule::OnBeginFrame()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(INiagaraModule::OnBeginFrame);
 	FNiagaraInsights::Update();
 	FNiagaraComponentSettings::UpdateSettings();
 	NiagaraStatelessCommon::UpdateSettings();

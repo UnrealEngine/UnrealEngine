@@ -74,6 +74,7 @@ void UNetworkPredictionWorldManager::OnWorldPreTick(UWorld* InWorld, ELevelTick 
 		return;
 	}
 
+	TRACE_CPUPROFILER_EVENT_SCOPE(NetworkPrediction::OnWorldPreTick);
 	UE_NP_TRACE_WORLD_FRAME_START(InWorld->GetGameInstance(), InDeltaSeconds);
 
 	// Defer to the engine ticking rate, if fixed. Otherwise use NPP's setting.
