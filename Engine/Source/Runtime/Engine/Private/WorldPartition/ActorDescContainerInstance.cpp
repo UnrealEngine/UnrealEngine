@@ -72,6 +72,25 @@ void UActorDescContainerInstance::OnContainerReplaced(UActorDescContainer* InOld
 	}
 }
 
+void UActorDescContainerInstance::OnContainerUpdated(FName InContainerPackage)
+{
+	// Update child container instances referencing this re-saved source level so their cached transform reflects its changes (e.g. LevelInstancePivotOffset).
+	if (ChildContainerInstances.Num())
+	{
+		TMap<FGuid, TObjectPtr<UActorDescContainerInstance>> CopyChildContainerInstances(ChildContainerInstances);
+		for (TPair<FGuid, TObjectPtr<UActorDescContainerInstance>>& ChildPair : CopyChildContainerInstances)
+		{
+			if (ChildPair.Value->GetContainerPackage() == InContainerPackage)
+			{
+				if (FWorldPartitionActorDescInstance* ContainerDescInstance = GetActorDescInstance(ChildPair.Key))
+				{
+					ContainerDescInstance->UpdateChildContainerInstance();
+				}
+			}
+		}
+	}
+}
+
 void UActorDescContainerInstance::Initialize(const FInitializeParams& InParams)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UActorDescContainerInstance::Initialize);
@@ -265,6 +284,7 @@ void UActorDescContainerInstance::RegisterDelegates()
 	if (bCreateChildContainerHierarchy)
 	{
 		UActorDescContainerSubsystem::GetChecked().ContainerReplaced().AddUObject(this, &UActorDescContainerInstance::OnContainerReplaced);
+		UActorDescContainerSubsystem::GetChecked().ContainerUpdated().AddUObject(this, &UActorDescContainerInstance::OnContainerUpdated);
 	}
 
 	// No need to register Added descs events for instanced worlds as they don't support it for now (Level Instances get reloaded after an edit)
@@ -298,6 +318,7 @@ void UActorDescContainerInstance::UnregisterDelegates()
 	if (UActorDescContainerSubsystem* ActorDescContainerSubsystem = UActorDescContainerSubsystem::Get())
 	{
 		ActorDescContainerSubsystem->ContainerReplaced().RemoveAll(this);
+		ActorDescContainerSubsystem->ContainerUpdated().RemoveAll(this);
 	}
 }
 

@@ -168,6 +168,7 @@ protected:
 	virtual FWorldPartitionActorDescInstance CreateActorDescInstance(FWorldPartitionActorDesc* InActorDesc) { return FWorldPartitionActorDescInstance(this, InActorDesc); }
 private:
 	void OnContainerReplaced(UActorDescContainer* InOldContainer, UActorDescContainer* InNewContainer);
+	void OnContainerUpdated(FName InContainerPackage);
 	void SetContainerPackage(FName InContainerPackageName);
 		
 	void RegisterDelegates();
