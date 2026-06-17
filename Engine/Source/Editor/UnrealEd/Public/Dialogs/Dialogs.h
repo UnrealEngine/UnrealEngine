@@ -198,7 +198,7 @@ private:
 	TSharedPtr<SWindow> ModalWindow;
 
 	/** Cached pointer to the message box held within the window */
-	TSharedPtr<class SModalDialogWithCheckbox> MessageBox;
+	TSharedPtr<class SModalDialogWithCheckbox> MessageBoxPtr;
 
 	/** Optional mode of operation */
 	EMode DialogMode;

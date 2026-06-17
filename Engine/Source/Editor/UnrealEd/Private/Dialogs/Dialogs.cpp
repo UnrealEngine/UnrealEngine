@@ -879,7 +879,7 @@ FSuppressableWarningDialog::FSuppressableWarningDialog(const FSetupInfo& Info)
 		// Cache a default image to be used as most cases will not provide their own.
 		static const FSlateBrush* DefaultImage = FAppStyle::GetBrush("Icons.WarningWithColor.Large");
 
-		MessageBox = SNew(SModalDialogWithCheckbox)
+		MessageBoxPtr = SNew(SModalDialogWithCheckbox)
 			.Message(Prompt)
 			.bHasCancelButton(!Info.CancelText.IsEmpty())
 			.ConfirmText(Info.ConfirmText)
@@ -890,7 +890,7 @@ FSuppressableWarningDialog::FSuppressableWarningDialog(const FSetupInfo& Info)
 			.Image((Info.Image != NULL) ? Info.Image : DefaultImage)
 			.WrapMessageAt(Info.WrapMessageAt);
 
-		ModalWindow->SetContent( MessageBox.ToSharedRef() );
+		ModalWindow->SetContent( MessageBoxPtr.ToSharedRef() );
 	}
 }
 
@@ -914,10 +914,10 @@ FSuppressableWarningDialog::EResult FSuppressableWarningDialog::ShowModal() cons
 	if( !bShouldSuppressDialog )
 	{
 		GEditor->EditorAddModalWindow(ModalWindow.ToSharedRef());
-		RetCode = (MessageBox->GetResponse()) ? Confirm : Cancel;
+		RetCode = (MessageBoxPtr->GetResponse()) ? Confirm : Cancel;
 		
 		// Set the ini variable to the state of the disable check box
-		bShouldSuppressDialog = MessageBox->GetCheckBoxState();
+		bShouldSuppressDialog = MessageBoxPtr->GetCheckBoxState();
 
 		if( RetCode == Confirm )
 		{
