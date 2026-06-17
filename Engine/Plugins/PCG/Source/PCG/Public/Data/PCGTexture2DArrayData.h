@@ -76,9 +76,6 @@ public:
 	virtual uint16 GetArraySize() const override { return ArraySize; }
 	EPCGTextureFilter GetFilter() const { return Filter; }
 
-	/** CPU-side pixel data, valid after RequestCPUReadback() reports completion. Slice-major: index = Slice * Width * Height + Y * Width + X. Empty if readback has not run or failed. */
-	const TArray<FLinearColor>& GetColorData() const { return ColorData; }
-
 protected:
 	PCG_API bool InitializeInternal(const FPCGTexture2DArrayDataInitParams& InParams);
 	PCG_API const UPCGBasePointData* CreateBasePointData(FPCGContext* InContext, TSubclassOf<UPCGBasePointData> InPointDataClass) const;

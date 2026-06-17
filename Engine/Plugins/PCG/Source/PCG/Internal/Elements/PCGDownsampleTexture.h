@@ -85,6 +85,7 @@ class FPCGDownsampleTextureElement : public IPCGElement
 {
 protected:
 	virtual bool ExecuteInternal(FPCGContext* InContext) const override;
+	virtual bool CanExecuteOnlyOnMainThread(FPCGContext* InContext) const override { return true; }
 	virtual bool SupportsGPUResidentData(FPCGContext* InContext) const { return true; }
 	virtual FPCGContext* CreateContext() override { return new FPCGDownsampleTextureContext(); }
 };

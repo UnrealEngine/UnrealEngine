@@ -49,7 +49,7 @@ namespace PCGTextureDownsample
 		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 
 		const FRDGTextureDesc& TextureDesc = Texture->Desc;
-		const bool bIsArray = InParams.NumSlices > 1;
+		const bool bIsArray = TextureDesc.IsTextureArray();
 		const bool bMipsSRGB = EnumHasAnyFlags(TextureDesc.Flags, TexCreate_SRGB);
 
 		FPCGTextureDownsamplePS::FPermutationDomain PermutationVector;
@@ -88,6 +88,8 @@ namespace PCGTextureDownsample
 					PassParameters->MipArrayInSRV = nullptr;
 				}
 
+				// Array outputs are created with TargetArraySlicesIndependently (per-slice RTVs only), so bind the explicit slice.
+				// Plain Texture2D outputs have a single whole-resource RTV, bound with INDEX_NONE.
 				const int16 RenderTargetArraySlice = bIsArray ? (int16)SliceIndex : (int16)INDEX_NONE;
 				PassParameters->RenderTargets[0] = FRenderTargetBinding(Texture, ERenderTargetLoadAction::ENoAction, MipLevel, RenderTargetArraySlice);
 

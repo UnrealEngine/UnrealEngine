@@ -58,6 +58,9 @@ public:
 	/** Trigger async CPU readback of the texture pixels into ColorData if needed. Returns true if CPU data is available now. */
 	PCG_API bool RequestCPUReadback() const;
 
+	/** CPU-side pixel data, valid after a completed readback. Slice-major (single textures have one slice): index = Slice * Width * Height + Y * Width + X. Empty if readback has not run or failed. */
+	const TArray<FLinearColor>& GetColorData() const { return ColorData; }
+
 	/** Helper to compute the texture data transform based on the execution source transform and bounds. */
 	static FTransform ComputeTransform(const IPCGGraphExecutionSource* InExecutionSource);
 
