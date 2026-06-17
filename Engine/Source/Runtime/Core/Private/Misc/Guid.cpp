@@ -22,6 +22,150 @@
 #include "Templates/AlignmentTemplates.h"
 #include "UObject/PropertyPortFlags.h"
 
+static const char CharsLUTLower[36] =
+{
+	'0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'a', 'b', 'c', 'd', 'e', 'f',
+	'g', 'h', 'i', 'j', 'k', 'l', 'm', 'n', 'o', 'p', 'q', 'r', 's', 't', 'u', 'v',
+	'w', 'x', 'y', 'z'
+};
+
+static const char CharsLUTUpper[36] =
+{
+	'0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'A', 'B', 'C', 'D', 'E', 'F',
+	'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N', 'O', 'P', 'Q', 'R', 'S', 'T', 'U', 'V',
+	'W', 'X', 'Y', 'Z'
+};
+
+FORCEINLINE char GetGuidNibbleCharFromPart(const uint32 Part, const uint32 Index, const char* LUT)
+{
+	const uint32 NibbleIndex = 7 - Index;
+	const uint32 PartShift = NibbleIndex << 2;
+	return LUT[(Part >> PartShift) & 15];
+}
+
+// "%08x%08x%08x%08x"
+template <class StringBuilderType>
+FORCEINLINE void AppendHexDigits(const FGuid& Guid, const char* LUT, StringBuilderType& Builder)
+{
+	const uint32 Parts[4] = { Guid.A, Guid.B, Guid.C, Guid.D };
+	typename StringBuilderType::ElementType Value[32];
+	typename StringBuilderType::ElementType* ValuePtr = Value;
+	for (const uint32& Part : Parts)
+	{
+		for (uint32 i=0; i<8; i++)
+		{
+			*ValuePtr++ = GetGuidNibbleCharFromPart(Part, i, LUT);
+		}
+	}
+	Builder.Append(Value, 32);
+}
+
+// "%08x-%04x-%04x-%04x-%04x%08x"
+template <class StringBuilderType>
+FORCEINLINE void AppendHexDigitsWithHyphens(const FGuid& Guid, const char* LUT, StringBuilderType& Builder)
+{
+	const uint32 Parts[4] = { Guid.A, Guid.B, Guid.C, Guid.D };
+	typename StringBuilderType::ElementType Value[36];
+	typename StringBuilderType::ElementType* ValuePtr = Value;
+	for (uint32 PartIndex = 0; PartIndex < 4; PartIndex++)
+	{
+		const uint32& Part = Parts[PartIndex];
+		for (uint32 i=0; i<4; i++)
+		{
+			*ValuePtr++ = GetGuidNibbleCharFromPart(Part, i, LUT);
+		}
+		if (PartIndex == 1 || PartIndex == 2)
+		{
+			*ValuePtr++ = '-';
+		}
+		for (uint32 i=4; i<8; i++)
+		{
+			*ValuePtr++ = GetGuidNibbleCharFromPart(Part, i, LUT);
+		}
+		if (PartIndex == 0 || PartIndex == 1)
+		{
+			*ValuePtr++ = '-';
+		}
+	}
+	Builder.Append(Value, 36);
+}
+
+// "%08X-%08X-%08X-%08X"
+template <class StringBuilderType>
+FORCEINLINE void AppendHexUniqueObjectGuid(const FGuid& Guid, const char* LUT, StringBuilderType& Builder)
+{
+	const uint32 Parts[4] = { Guid.A, Guid.B, Guid.C, Guid.D };
+	typename StringBuilderType::ElementType Value[35];
+	typename StringBuilderType::ElementType* ValuePtr = Value;
+	for (uint32 PartIndex = 0; PartIndex < 4; PartIndex++)
+	{
+		const uint32& Part = Parts[PartIndex];
+		for (uint32 i=0; i<8; i++)
+		{
+			*ValuePtr++ = GetGuidNibbleCharFromPart(Part, i, LUT);
+		}
+		if (PartIndex != 3)
+		{
+			*ValuePtr++ = '-';
+		}
+	}
+	Builder.Append(Value, 35);
+}
+
+// "{0x%08X,0x%04X,0x%04X,{0x%02X,0x%02X,0x%02X,0x%02X,0x%02X,0x%02X,0x%02X,0x%02X}}"
+template <class StringBuilderType>
+FORCEINLINE void AppendHexValuesInBraces(const FGuid& Guid, const char* LUT, StringBuilderType& Builder)
+{
+	typename StringBuilderType::ElementType Value[68];
+	typename StringBuilderType::ElementType* V = Value;
+
+	auto AppendLiteral = [&V](const char* Str) { while (*Str) *V++ = *Str++; };
+	auto AppendNibbles = [&V, LUT](uint32 Part, uint32 Start, uint32 End)
+	{
+		for (uint32 i = Start; i < End; i++)
+		{
+			*V++ = GetGuidNibbleCharFromPart(Part, i, LUT);
+		}
+	};
+
+	// {0xAAAAAAAA
+	AppendLiteral("{0x");
+	AppendNibbles(Guid.A, 0, 8);
+
+	// ,0xBBBB
+	AppendLiteral(",0x");
+	AppendNibbles(Guid.B, 0, 4);
+
+	// ,0xCCCC
+	AppendLiteral(",0x");
+	AppendNibbles(Guid.B, 4, 8);
+
+	// ,{0xDD,0xEE,0xFF,0xGG  (C bytes)
+	AppendLiteral(",{0x");
+	AppendNibbles(Guid.C, 0, 2);
+	AppendLiteral(",0x");
+	AppendNibbles(Guid.C, 2, 4);
+	AppendLiteral(",0x");
+	AppendNibbles(Guid.C, 4, 6);
+	AppendLiteral(",0x");
+	AppendNibbles(Guid.C, 6, 8);
+
+	// ,0xHH,0xII,0xJJ,0xKK  (D bytes)
+	AppendLiteral(",0x");
+	AppendNibbles(Guid.D, 0, 2);
+	AppendLiteral(",0x");
+	AppendNibbles(Guid.D, 2, 4);
+	AppendLiteral(",0x");
+	AppendNibbles(Guid.D, 4, 6);
+	AppendLiteral(",0x");
+	AppendNibbles(Guid.D, 6, 8);
+
+	// }}
+	*V++ = '}';
+	*V++ = '}';
+
+	Builder.Append(Value, 68);
+}
 
 /* FGuid interface
  *****************************************************************************/
@@ -54,115 +198,48 @@ bool FGuid::ImportTextItem(const TCHAR*& Buffer, int32 PortFlags, class UObject*
 }
 
 
-void FGuid::AppendString(FString& Out, EGuidFormats Format) const
-{
-	switch (Format)
-	{
-	case EGuidFormats::DigitsWithHyphens:
-		Out.Appendf(TEXT("%08X-%04X-%04X-%04X-%04X%08X"), A, B >> 16, B & 0xFFFF, C >> 16, C & 0xFFFF, D);
-		return;
-
-	case EGuidFormats::DigitsWithHyphensLower:
-		Out.Appendf(TEXT("%08x-%04x-%04x-%04x-%04x%08x"), A, B >> 16, B & 0xFFFF, C >> 16, C & 0xFFFF, D);
-		return;
-
-	case EGuidFormats::DigitsWithHyphensInBraces:
-		Out.Appendf(TEXT("{%08X-%04X-%04X-%04X-%04X%08X}"), A, B >> 16, B & 0xFFFF, C >> 16, C & 0xFFFF, D);
-		return;
-
-	case EGuidFormats::DigitsWithHyphensInParentheses:
-		Out.Appendf(TEXT("(%08X-%04X-%04X-%04X-%04X%08X)"), A, B >> 16, B & 0xFFFF, C >> 16, C & 0xFFFF, D);
-		return;
-
-	case EGuidFormats::HexValuesInBraces:
-		Out.Appendf(TEXT("{0x%08X,0x%04X,0x%04X,{0x%02X,0x%02X,0x%02X,0x%02X,0x%02X,0x%02X,0x%02X,0x%02X}}"), A, B >> 16, B & 0xFFFF, C >> 24, (C >> 16) & 0xFF, (C >> 8) & 0xFF, C & 0XFF, D >> 24, (D >> 16) & 0XFF, (D >> 8) & 0XFF, D & 0XFF);
-		return;
-
-	case EGuidFormats::UniqueObjectGuid:
-		Out.Appendf(TEXT("%08X-%08X-%08X-%08X"), A, B, C, D);
-		return;
-
-	case EGuidFormats::Short:
-	{
-		uint32 Bytes[4] = { NETWORK_ORDER32(A), NETWORK_ORDER32(B), NETWORK_ORDER32(C), NETWORK_ORDER32(D) };
-		TCHAR Buffer[25];
-		int32 Len = FBase64::Encode(reinterpret_cast<const uint8*>(Bytes), sizeof(Bytes), Buffer);
-		TArrayView<TCHAR> Result(Buffer, Len);
-		
-		Algo::Replace(Result, '+', '-');
-		Algo::Replace(Result, '/', '_');
-
-		// Remove trailing '=' base64 padding
-		check(Len == 24);
-		Result.LeftChopInline(2);
-
-		Out.Append(Result);
-		return;
-	}
-
-	case EGuidFormats::Base36Encoded:
-	{
-		static const uint8 Alphabet[36] = 
-		{
-			'0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'A', 'B', 'C', 'D', 'E', 'F',
-			'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N', 'O', 'P', 'Q', 'R', 'S', 'T', 'U', 'V',
-			'W', 'X', 'Y', 'Z'
-		};
-
-		FUInt128 Value(A, B, C, D);
-
-		TStaticArray<TCHAR, 25> Result;
-		for (int32 I = 24; I >= 0; --I)
-		{
-			uint32 Remainder;
-			Value = Value.Divide(36, Remainder);
-			Result[I] = Alphabet[Remainder];
-		}
-
-		Out.Append(Result);
-		return;
-	}
-
-	case EGuidFormats::DigitsLower:
-		Out.Appendf(TEXT("%08x%08x%08x%08x"), A, B, C, D);
-		return;
-
-	default:
-	{
-		uint32 Bytes[4] = { NETWORK_ORDER32(A), NETWORK_ORDER32(B), NETWORK_ORDER32(C), NETWORK_ORDER32(D) };
-		BytesToHex(reinterpret_cast<const uint8*>(Bytes), sizeof(Bytes), Out);
-		return;
-	}
-	}
-}
-
 void FGuid::AppendString(FAnsiStringBuilderBase& Builder, EGuidFormats Format) const
 {
 	switch (Format)
 	{
 	case EGuidFormats::DigitsWithHyphens:
-		Builder.Appendf("%08X-%04X-%04X-%04X-%04X%08X", A, B >> 16, B & 0xFFFF, C >> 16, C & 0xFFFF, D);
+		// "%08X-%04X-%04X-%04X-%04X%08X"
+		Builder.Reserve(Builder.Len() + 36);
+		AppendHexDigitsWithHyphens(*this, CharsLUTUpper, Builder);
 		return;
 
 	case EGuidFormats::DigitsWithHyphensLower:
-		Builder.Appendf("%08x-%04x-%04x-%04x-%04x%08x", A, B >> 16, B & 0xFFFF, C >> 16, C & 0xFFFF, D);
+		// "%08x-%04x-%04x-%04x-%04x%08x"
+		Builder.Reserve(Builder.Len() + 36);
+		AppendHexDigitsWithHyphens(*this, CharsLUTLower, Builder);
 		return;
 
 	case EGuidFormats::DigitsWithHyphensInBraces:
-		Builder.Appendf("{%08X-%04X-%04X-%04X-%04X%08X}", A, B >> 16, B & 0xFFFF, C >> 16, C & 0xFFFF, D);
+		// "{%08X-%04X-%04X-%04X-%04X%08X}"
+		Builder.Reserve(Builder.Len() + 38);
+		Builder.AppendChar('{');
+		AppendHexDigitsWithHyphens(*this, CharsLUTUpper, Builder);
+		Builder.AppendChar('}');
 		return;
 
 	case EGuidFormats::DigitsWithHyphensInParentheses:
-		Builder.Appendf("(%08X-%04X-%04X-%04X-%04X%08X)", A, B >> 16, B & 0xFFFF, C >> 16, C & 0xFFFF, D);
+		// "(%08X-%04X-%04X-%04X-%04X%08X)"
+		Builder.Reserve(Builder.Len() + 38);
+		Builder.AppendChar('(');
+		AppendHexDigitsWithHyphens(*this, CharsLUTUpper, Builder);
+		Builder.AppendChar(')');
 		return;
 
 	case EGuidFormats::HexValuesInBraces:
-		Builder.Appendf("{0x%08X,0x%04X,0x%04X,{0x%02X,0x%02X,0x%02X,0x%02X,0x%02X,0x%02X,0x%02X,0x%02X}}",
-			A, B >> 16, B & 0xFFFF, C >> 24, (C >> 16) & 0xFF, (C >> 8) & 0xFF, C & 0XFF, D >> 24, (D >> 16) & 0XFF, (D >> 8) & 0XFF, D & 0XFF);
+		// "{0x%08X,0x%04X,0x%04X,{0x%02X,0x%02X,0x%02X,0x%02X,0x%02X,0x%02X,0x%02X,0x%02X}}"
+		Builder.Reserve(Builder.Len() + 68);
+		AppendHexValuesInBraces(*this, CharsLUTUpper, Builder);
 		return;
 
 	case EGuidFormats::UniqueObjectGuid:
-		Builder.Appendf("%08X-%08X-%08X-%08X", A, B, C, D);
+		// "%08X-%08X-%08X-%08X"
+		Builder.Reserve(Builder.Len() + 35);
+		AppendHexUniqueObjectGuid(*this, CharsLUTUpper, Builder);
 		return;
 
 	case EGuidFormats::Short:
@@ -183,13 +260,6 @@ void FGuid::AppendString(FAnsiStringBuilderBase& Builder, EGuidFormats Format) c
 
 	case EGuidFormats::Base36Encoded:
 	{
-		static const uint8 Alphabet[36] =
-		{
-			'0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'A', 'B', 'C', 'D', 'E', 'F',
-			'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N', 'O', 'P', 'Q', 'R', 'S', 'T', 'U', 'V',
-			'W', 'X', 'Y', 'Z'
-		};
-
 		FUInt128 Value(A, B, C, D);
 
 		int32 Index = Builder.AddUninitialized(25);
@@ -199,20 +269,31 @@ void FGuid::AppendString(FAnsiStringBuilderBase& Builder, EGuidFormats Format) c
 		{
 			uint32 Remainder;
 			Value = Value.Divide(36, Remainder);
-			Result[I] = Alphabet[Remainder];
+			Result[I] = CharsLUTUpper[Remainder];
 		}
 
 		return;
 	}
 
 	case EGuidFormats::DigitsLower:
-		Builder.Appendf("%08x%08x%08x%08x", A, B, C, D);
+		// "%08x%08x%08x%08x"
+		Builder.Reserve(Builder.Len() + 32);
+		AppendHexDigits(*this, CharsLUTLower, Builder);
 		return;
 
 	default:
-		Builder.Appendf("%08X%08X%08X%08X", A, B, C, D);
+		// "%08X%08X%08X%08X"
+		Builder.Reserve(Builder.Len() + 32);
+		AppendHexDigits(*this, CharsLUTUpper, Builder);
 		return;
 	}
+}
+
+void FGuid::AppendString(FString& Out, EGuidFormats Format) const
+{
+	TAnsiStringBuilder<70> AnsiBuilder;
+	AppendString(AnsiBuilder, Format);
+	Out.Append(AnsiBuilder);
 }
 
 void FGuid::AppendString(FUtf8StringBuilderBase& Builder, EGuidFormats Format) const
