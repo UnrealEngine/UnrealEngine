@@ -31,6 +31,11 @@ namespace UnrealBuildTool.Rules
 					"SkeletalMeshDescription",
 				}
 			);
+
+	        if (Target.bBuildEditor)
+	        {
+		        PrivateDependencyModuleNames.AddRange(new string[] { "Slate", "SlateCore" });
+	        }
         }
 	}
 }
