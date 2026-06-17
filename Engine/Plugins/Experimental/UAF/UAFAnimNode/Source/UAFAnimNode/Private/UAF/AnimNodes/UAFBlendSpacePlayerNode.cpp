@@ -209,6 +209,11 @@ namespace UE::UAF
 		Collector.AddReferencedObject(That->BlendSpace);
 	}
 
+	float FUAFBlendSpacePlayerNode::GetChildBlendWeight(int32 ChildIndex) const
+	{
+		return BlendSamplesData.IsValidIndex(ChildIndex) ? BlendSamplesData[ChildIndex].TotalWeight : 1.0f;
+	}
+
 	int32 FUAFBlendSpacePlayerNode::FindHighestWeightedChildIndex() const
 	{
 		int32 HighestWeightIndex = INDEX_NONE;

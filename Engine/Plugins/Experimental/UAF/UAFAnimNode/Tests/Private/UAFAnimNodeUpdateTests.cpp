@@ -147,6 +147,12 @@ namespace UE::UAF::UpdateGraphTests
 			PostOp = Tests::FUAFDummyPostAnimOp(GetNumChildren());
 		}
 
+		// Test-only accessor: seed blending-out on this nodes
+		void TestSetBlendingOut(bool bValue)
+		{
+			SetIsBlendingOut(bValue);
+		}
+
 		// Test-only accessor: clears the PreAnimOp before this node updates
 		void TestClearPreAnimOp()
 		{
@@ -290,8 +296,7 @@ TEST_CASE("UpdateGraph.IsBlendingOutPropagation", "[UAF][UAFAnimNode][unit][Must
 
 		{
 			FUAFAnimGraphUpdateContext Context(HostObject, VariablesOwner, GCReferences, 0.033f);
-
-			Root->SetIsBlendingOut(true);
+			static_cast<FTestNode*>(Root.GetReference())->TestSetBlendingOut(true);
 
 			UpdateGraph(Context, *Root);
 		}

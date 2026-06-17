@@ -48,19 +48,6 @@ namespace UE::UAF::Layering
 	void FUAFLayerNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 	{
 		FUAFModifierAnimNode::PreUpdate(Context);
-		
-		// Update child node based on blend state
-		if (HasChild())
-		{
-			if (!LayerBlendInstanceData.bLayerEnabled && !LayerBlendInstanceData.AlphaBlend.IsComplete() && !GetChild()->IsBlendingOut())
-			{
-				GetChild()->SetIsBlendingOut(true);
-			}
-			else if (LayerBlendInstanceData.AlphaBlend.IsComplete() && GetChild()->IsBlendingOut())
-			{
-				GetChild()->SetIsBlendingOut(false);
-			}
-		}
 	}
 
 	void FUAFLayerNode::PostUpdate(FUAFAnimGraphUpdateContext& Context)
@@ -112,6 +99,11 @@ namespace UE::UAF::Layering
 		return FUAFAnimNode::ValidateAnimOps(NumAnimOpInputs);
 	}
 #endif
+
+	bool FUAFLayerNode::IsLayerBlendingOut() const
+	{
+		return !LayerBlendInstanceData.bLayerEnabled && !LayerBlendInstanceData.AlphaBlend.IsComplete();
+	}
 
 #if UAF_TRACE_ENABLED
 	FString FUAFLayerNode::GetDebugName() const

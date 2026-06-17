@@ -74,7 +74,8 @@ namespace UE::UAF
 		// FUAFAnimNode implementation
 		UE_API virtual void PreUpdate(FUAFAnimGraphUpdateContext& Context) override;
 		UE_API virtual void PostUpdate(FUAFAnimGraphUpdateContext& Context) override;
-	
+		UE_API virtual float GetChildBlendWeight(int32 ChildIndex) const override;
+
 	private:
 		static constexpr int32 ChildAIndex = 0;
 		static constexpr int32 ChildBIndex = 1;

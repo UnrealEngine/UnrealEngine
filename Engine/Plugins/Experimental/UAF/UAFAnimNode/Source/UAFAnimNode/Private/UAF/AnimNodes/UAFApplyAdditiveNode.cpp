@@ -72,6 +72,11 @@ namespace UE::UAF
 		}
 	}
 
+	float FUAFApplyAdditiveNode::GetChildBlendWeight(int32 ChildIndex) const
+	{
+		return (ChildIndex == AdditiveChildIndex) ? AdditiveAnimOp.GetAdditiveWeight() : 1.0f;
+	}
+
 	void* FUAFApplyAdditiveNode::GetInterface(FUAFAnimNodeInterfaceId Id, FUAFAnimNodeVisitorStack& VisitorStack)
 	{
 		// For now forward any interface calls to the base first and if invalid then to the additive 

@@ -51,8 +51,6 @@ namespace UE::UAF
 					}
 				}
 			}
-
-			InSource->SetIsBlendingOut(true);
 		}
 		else if (InTarget)
 		{
@@ -98,6 +96,22 @@ namespace UE::UAF
 		SetChildAt(TargetChildIndex, nullptr);
 
 		return Target;
+	}
+
+	float FUAFTimedTransitionNode::GetChildBlendWeight(int32 ChildIndex) const
+	{
+		if (IsComplete() || Duration <= 0.0f)
+		{
+			return (ChildIndex == SourceChildIndex) ? 0.0f : 1.0f;
+		}
+		
+		const float SourceWeight = FMath::Clamp(TimeRemaining / Duration, 0.0f, 1.0f);
+		return (ChildIndex == SourceChildIndex) ? SourceWeight : (1.0f - SourceWeight);
+	}
+
+	bool FUAFTimedTransitionNode::GetChildIsBlendingOut(int32 ChildIndex) const
+	{
+		return ChildIndex == SourceChildIndex;
 	}
 
 	void FUAFTimedTransitionNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)

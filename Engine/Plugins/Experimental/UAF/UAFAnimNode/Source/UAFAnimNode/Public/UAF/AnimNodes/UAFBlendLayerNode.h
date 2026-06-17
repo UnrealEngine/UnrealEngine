@@ -47,7 +47,8 @@ namespace UE::UAF
 		// FUAFAnimNode impl
 		UE_API virtual void PreUpdate(FUAFAnimGraphUpdateContext& Context) override;
 		UE_API virtual void* GetInterface(FUAFAnimNodeInterfaceId Id, FUAFAnimNodeVisitorStack& VisitorStack) override;
-		
+		UE_API virtual float GetChildBlendWeight(int32 ChildIndex) const override;
+
 	#if UAF_TRACE_ENABLED
 		UE_API virtual FString GetDebugName() const override;
 		UE_API virtual UStruct* GetDebugStruct() const override;
@@ -55,7 +56,8 @@ namespace UE::UAF
 
 	private:
 		static constexpr int32 BaseChildIndex = 0;
-	
+		static constexpr int32 LayerChildIndex = 1;
+
 		const FUAFBlendLayerNodeDesc* Data = nullptr;
 		
 		FUAFBlendTwoPerValueAnimOp AnimOp;

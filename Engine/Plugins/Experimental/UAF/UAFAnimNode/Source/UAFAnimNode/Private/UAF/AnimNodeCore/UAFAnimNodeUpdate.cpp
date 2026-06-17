@@ -43,6 +43,12 @@ namespace UE::UAF
 			// The stack frame used by this node, assigned when it begins its PreUpdate
 			FUAFStackFrame Frame;
 
+			// Child edge weight, to be pushed onto the node weight stack
+			float ChildEdgeWeight = 1.0f;
+
+			// Flag to indicate we need to push onto node total weight stack. Only occurs once per weighted edge branch.
+			bool bNeedPushChildEdgeWeight = false;
+
 			FUAFUpdateNodeEntry(FUAFAnimNode* Node, EUAFUpdateStep DesiredStep, FUAFUpdateNodeEntry* PrevStackEntry);
 		};
 
@@ -149,6 +155,31 @@ namespace UE::UAF
 		DeltaTime = UpdateDeltaTime * PlayRateStackTop.PlayRate;
 	}
 
+	void FUAFAnimGraphUpdateContext::PushWeight(float ChildWeight)
+	{
+		// Save the current accumulated weight and push it onto the stack
+		WeightStackTop.PrevStackEntry = new(StackAllocator) FWeightStackEntry(WeightStackTop);
+
+#if DO_CHECK
+		WeightStackTop.Owner = CurrentActiveNode;
+#endif
+
+		// Combine the parent's accumulated weight with this child's blend weight
+		WeightStackTop.Weight *= ChildWeight;
+	}
+
+	void FUAFAnimGraphUpdateContext::PopWeight()
+	{
+#if DO_CHECK
+		checkf(WeightStackTop.PrevStackEntry != nullptr, TEXT("Attempting to pop a node weight when none was pushed."));
+		checkf(WeightStackTop.Owner == CurrentActiveNode, TEXT("Attempting to pop a node weight when the active node isn't the one that pushed it."));
+#endif
+
+		// Restore the parent's accumulated weight
+		// The memory for our entry will be reclaimed once the stack frame for the node that pushed it is popped
+		WeightStackTop = *WeightStackTop.PrevStackEntry;
+	}
+
 	void FUAFAnimGraphUpdateContext::SetTargetPhase(float InTargetPhase)
 	{
 		ensure(!TargetPhase.IsSet());
@@ -183,6 +214,7 @@ namespace UE::UAF
 	void FUAFAnimGraphUpdateContext::EnsureTraversalStacksAreEmpty()
 	{
 		checkf(PlayRateStackTop.PrevStackEntry == nullptr, TEXT("A play rate was pushed and not popped."));
+		checkf(WeightStackTop.PrevStackEntry == nullptr, TEXT("A node weight was pushed and not popped."));
 	}
 
 	void FUAFAnimGraphUpdateContext::EnsureTraversalStacksArePopped()
@@ -281,6 +313,13 @@ namespace UE::UAF
 				// Anything this node allocates can live within its frame (e.g. child entries for traversal, play rate stack, etc)
 				Entry->Frame = StackAllocator.PushFrame();
 
+				// Apply this node's blend-edge weight so GetTotalWeight is correct for it and its subtree.
+				// Note: Per child edge, so if we have a 100 long chain, then an end branch into two separate 100 long chains. This fires 2x.
+				if (Entry->bNeedPushChildEdgeWeight)
+				{
+					Context.PushWeight(Entry->ChildEdgeWeight);
+				}
+
 #if UE_UAF_ENABLE_ANIM_NODE_INTERFACE_CACHING
 				// Append our interface caches before we update, that way if we trigger a topology change
 				// before we use our cached queries, they'll be invalidated
@@ -344,8 +383,20 @@ namespace UE::UAF
 					// Insert our new child on top of the stack
 					FUAFUpdateNodeEntry* ChildEntry = new(StackAllocator) FUAFUpdateNodeEntry(Child.GetReference(), EUAFUpdateStep::PreUpdate, NodesPendingUpdateStackTop);
 
-					// Always inherit whether we are blending out
-					Child->SetIsBlendingOut(CurrentNode->IsBlendingOut());
+					// Only multi-child blends contribute a per-child weight
+					if (NumChildren > 1)
+					{
+						ChildEntry->ChildEdgeWeight = CurrentNode->GetChildBlendWeight(ChildIndex);
+						ChildEntry->bNeedPushChildEdgeWeight = true;
+					}
+					
+					bool bChildBlendingOut = CurrentNode->IsBlendingOut();
+					if (NumChildren > 1)
+					{
+						// Always mark blending out if parent is, also mark blending out if weight is zero.
+						bChildBlendingOut = bChildBlendingOut || !FAnimWeight::IsRelevant(ChildEntry->ChildEdgeWeight) || CurrentNode->GetChildIsBlendingOut(ChildIndex);
+					}
+					Child->SetIsBlendingOut(bChildBlendingOut);
 
 					NodesPendingUpdateStackTop = ChildEntry;
 				}
@@ -394,6 +445,12 @@ namespace UE::UAF
 				}
 #endif
 #endif
+
+				// If we did a push, then pop to balance PreUpdate as the subtree unwinds
+				if (Entry->bNeedPushChildEdgeWeight)
+				{
+					Context.PopWeight();
+				}
 
 				// Now that we are done processing this entry, we can pop it
 				NodesPendingUpdateStackTop = Entry->PrevStackEntry;
@@ -581,8 +638,14 @@ namespace UE::UAF
 					TraversalContext.NodesPendingUpdateStackTop = ChildEntry;
 				}
 
-				// Always inherit whether we are blending out
-				Child->SetIsBlendingOut(CurrentNode->IsBlendingOut());
+				// Inheritance (unconditional) OR a multi-child node's local contribution (additive only).
+				// Mirrors the active traversal path above; see that comment for the full rationale.
+				bool bChildBlendingOut = CurrentNode->IsBlendingOut();
+				if (NumChildren > 1)
+				{
+					bChildBlendingOut = bChildBlendingOut || CurrentNode->GetChildIsBlendingOut(ChildIndex);
+				}
+				Child->SetIsBlendingOut(bChildBlendingOut);
 			}
 		}
 
@@ -689,7 +752,12 @@ namespace UE::UAF
 				// TODO: How to inherit our blending out flag?
 #if 0
 				// Always inherit whether we are blending out
-				Child->SetIsBlendingOut(CurrentNode->IsBlendingOut());
+				bool bChildBlendingOut = CurrentNode->IsBlendingOut();
+				if (NumChildren > 1)
+				{
+					bChildBlendingOut = bChildBlendingOut || CurrentNode->GetChildIsBlendingOut(ChildIndex);
+				}
+				Child->SetIsBlendingOut(bChildBlendingOut);
 #endif
 			}
 		}

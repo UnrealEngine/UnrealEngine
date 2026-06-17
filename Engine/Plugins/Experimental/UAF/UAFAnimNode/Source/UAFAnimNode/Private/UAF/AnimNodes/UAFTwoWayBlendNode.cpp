@@ -208,6 +208,11 @@ namespace UE::UAF
 		}
 	}
 	
+	float FUAFTwoWayBlendNode::GetChildBlendWeight(int32 ChildIndex) const
+	{
+		return (ChildIndex == ChildBIndex) ? AlphaValue : (1.0f - AlphaValue);
+	}
+
 	FPhaseValue FUAFTwoWayBlendNode::ComputePhaseVelocity(float DeltaTime)
 	{
 		// phase sync:
