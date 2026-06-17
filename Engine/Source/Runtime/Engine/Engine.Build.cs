@@ -160,7 +160,6 @@ public class Engine : ModuleRules
 				"TypedElementRuntime",
 				"MaterialShaderQualitySettings",
 				"MoviePlayerProxy",
-				"CinematicCamera",
 				"Analytics",
 				"AudioMixer",
 				"AudioMixerCore",
@@ -249,7 +248,6 @@ public class Engine : ModuleRules
 				"Landscape",
 				"UMG",
 				"MaterialShaderQualitySettings",
-				"CinematicCamera",
 				"AudioMixer",
 				"MaterialUtilities",
 			]);
@@ -263,6 +261,11 @@ public class Engine : ModuleRules
 		// The AnimGraphRuntime module is not needed by Engine proper, but it is loaded in LaunchEngineLoop.cpp,
 		// and needs to be listed in an always-included module in order to be compiled into standalone games
 		DynamicallyLoadedModuleNames.Add("AnimGraphRuntime");
+
+		// CinematicCamera's ACineCameraActor implements Engine's ICameraLookatTrackingInterface, so Engine no
+		// longer needs a link dependency on it. It is loaded by name (see UnrealEngine.cpp) and dynamically
+		// loaded here to avoid a circular module reference (CinematicCamera depends on Engine).
+		DynamicallyLoadedModuleNames.Add("CinematicCamera");
 
 		DynamicallyLoadedModuleNames.AddRange(
 			new string[]

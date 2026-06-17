@@ -3,7 +3,7 @@
 #include "Camera/CameraComponent.h"
 
 #include "Camera/CameraTypes.h"
-#include "CineCameraActor.h"
+#include "Camera/CameraLookatTrackingInterface.h"
 #include "SceneView.h"
 #include "UObject/ConstructorHelpers.h"
 #include "Engine/World.h"
@@ -435,13 +435,14 @@ void UCameraComponent::GetCameraView(float DeltaTime, FMinimalViewInfo& DesiredV
 			}
 		}
 	}
-	else if (TObjectPtr<ACineCameraActor> Cam = Cast<ACineCameraActor>(GetOwner()))
+	else if (ICameraLookatTrackingInterface* LookatOwner = Cast<ICameraLookatTrackingInterface>(GetOwner()))
 	{
 		// TODO maybe we should do the lookat logic here instead?  Maybe with some blend amount if that can be determined.
 		// Or defer the Camera tick group until the latest it can be.
-		if (Cam->LookatTrackingSettings.LastLookatTrackingRotationFrame == GFrameNumber)
+		FRotator LookatRotation;
+		if (LookatOwner->GetCameraLookatTrackingRotationForFrame(GFrameNumber, LookatRotation))
 		{
-			SetWorldRotation(Cam->LookatTrackingSettings.LastLookatTrackingRotation);
+			SetWorldRotation(LookatRotation);
 		}
 	}
 

@@ -105,8 +105,18 @@ void ACineCameraActor::Tick(float DeltaTime)
 void ACineCameraActor::NotifyCameraCut()
 {
 	Super::NotifyCameraCut();
-	
+
 	bResetInterplation = true;
+}
+
+bool ACineCameraActor::GetCameraLookatTrackingRotationForFrame(uint32 FrameNumber, FRotator& OutRotation) const
+{
+	if (LookatTrackingSettings.LastLookatTrackingRotationFrame == FrameNumber)
+	{
+		OutRotation = LookatTrackingSettings.LastLookatTrackingRotation;
+		return true;
+	}
+	return false;
 }
 
 bool ACineCameraActor::ShouldTickForTracking() const

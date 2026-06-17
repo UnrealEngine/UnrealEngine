@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Camera/CameraActor.h"
+#include "Camera/CameraLookatTrackingInterface.h"
 #include "CoreMinimal.h"
 #include "Math/Rotator.h"
 #include "Math/UnrealMathSSE.h"
@@ -70,7 +71,7 @@ struct FCameraLookatTrackingSettings
  * A CineCameraActor is a CameraActor specialized to work like a cinematic camera.
  */
 UCLASS(ClassGroup = Common, hideCategories = (Input, Rendering, AutoPlayerActivation), showcategories = ("Input|MouseInput", "Input|TouchInput"), Blueprintable, MinimalAPI)
-class ACineCameraActor : public ACameraActor
+class ACineCameraActor : public ACameraActor, public ICameraLookatTrackingInterface
 {
 	GENERATED_BODY()
 
@@ -88,6 +89,10 @@ public:
 	/** Returns the CineCameraComponent of this CineCamera */
 	UFUNCTION(BlueprintCallable, Category="Camera")
 	UCineCameraComponent* GetCineCameraComponent() const { return CineCameraComponent; }
+
+	//~ Begin ICameraLookatTrackingInterface
+	CINEMATICCAMERA_API virtual bool GetCameraLookatTrackingRotationForFrame(uint32 FrameNumber, FRotator& OutRotation) const override;
+	//~ End ICameraLookatTrackingInterface
 
 protected:
 	/** Set to true to skip any interpolations on the next update. Resets to false automatically. */
