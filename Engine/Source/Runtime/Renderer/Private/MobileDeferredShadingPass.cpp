@@ -130,9 +130,6 @@ class FMobileDirectionalLightFunctionPS : public FMaterialShader
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_REF(FMobileDirectionalLightShaderParameters, MobileDirectionalLight)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FMobileDeferredCommonParameters, MobileDeferredCommonParameters)
-		SHADER_PARAMETER_STRUCT_INCLUDE(FDFAOUpsampleParameters, DFAOUpsampleParameters)
-		SHADER_PARAMETER_STRUCT_INCLUDE(FSkyDiffuseLightingParameters, SkyDiffuseLighting)
-		SHADER_PARAMETER_STRUCT(FAmbientLightingVolumeUniformParameters, ALV)
 	END_SHADER_PARAMETER_STRUCT()
 
 	static void ModifyCompilationEnvironment(const FMaterialShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -414,6 +411,7 @@ public:
 		OutEnvironment.SetDefine(TEXT("FORCE_DEPTH_TEXTURE_READS"), bMobileForceDepthRead ? 1u : 0u);
 		OutEnvironment.SetDefine(TEXT("ENABLE_AMBIENT_OCCLUSION"), MobileDeferredEnableAmbientOcclusion(Parameters.Platform) ? 1u : 0u);
 		OutEnvironment.SetDefine(TEXT("MOBILE_SSR_ENABLED"), PermutationVector.Get<FMobileSSRQuality>() != EMobileSSRQuality::Disabled ? 1u : 0u);
+		OutEnvironment.SetDefine(TEXT("MOBILE_REFLECTION_ENVIRONMENT_AND_SKY_PASS"), 1u);
 	}
 };
 
@@ -702,8 +700,7 @@ static void RenderDirectionalLight(
 	const FCachedLightMaterial& DefaultLightMaterial,
 	const FLightSceneInfo& DirectionalLight, 
 	uint32 LightingChannel, 
-	bool bInlineReflectionAndSky, 
-	FRDGTextureRef DynamicBentNormalAOTexture)
+	bool bInlineReflectionAndSky)
 {
 	FString LightNameWithLevel;
 	FSceneRenderer::GetLightNameForDrawEvent(DirectionalLight.Proxy, LightNameWithLevel);
@@ -725,7 +722,6 @@ static void RenderDirectionalLight(
 	PassParameters.MobileDirectionalLight = Scene.UniformBuffers.MobileDirectionalLightUniformBuffers[LightingChannel + 1];
 	PassParameters.MobileDeferredCommonParameters.LightFunctionParameters = FVector4f(1.0f, 1.0f, 0.0f, 0.0f);
 	PassParameters.MobileDeferredCommonParameters.CameraRelativeLightPosition = GetCamRelativeLightPosition(View.ViewMatrices, DirectionalLight);
-	PassParameters.ALV = View.AmbientLightingVolumeViewData.UniformParametersStruct;
 	{
 		PassParameters.MobileDeferredCommonParameters.LightFunctionParameters2 = FVector2f(DirectionalLight.Proxy->GetLightFunctionFadeDistance(), DirectionalLight.Proxy->GetLightFunctionDisabledBrightness());
 		const FVector Scale = DirectionalLight.Proxy->GetLightFunctionScale();
@@ -733,14 +729,6 @@ static void RenderDirectionalLight(
 		const FVector InverseScale = FVector(1.f / Scale.Z, 1.f / Scale.Y, 1.f / Scale.X);
 		const FMatrix WorldToLight = DirectionalLight.Proxy->GetWorldToLight() * FScaleMatrix(FVector(InverseScale));
 		PassParameters.MobileDeferredCommonParameters.TranslatedWorldToLight = FMatrix44f(FTranslationMatrix(-View.ViewMatrices.GetPreViewTranslation()) * WorldToLight);
-	}
-
-	// DFAO
-	if (DynamicBentNormalAOTexture != nullptr)
-	{
-		PassParameters.DFAOUpsampleParameters = DistanceField::SetupAOUpsampleParameters(View, DynamicBentNormalAOTexture);
-		float DynamicBentNormalAO = 1.0f;
-		PassParameters.SkyDiffuseLighting = GetSkyDiffuseLightingParameters(Scene.SkyLight, DynamicBentNormalAO);
 	}
 
 	// Skylights with static lighting already had their diffuse contribution baked into lightmaps
@@ -850,6 +838,7 @@ static int RenderDirectionalLights(
 		(NumLights == 1) 
 		&& !bPrimitivesUseLightingChannels 
 		&& (Scene.GetMobileDirectionalLightForView(0, View) != nullptr) 
+		&& (Scene.HasAnyAmbientLightingVolume() == false) // TODO: would be good to consider only visible ALV
 		&& !(bPlanarReflection || bClusteredReflection || bSSR)
 		&& !(DynamicBentNormalAOTexture && UseDistanceFieldAO() && IsMobileDistanceFieldAOEnabled(View.GetShaderPlatform()));
 
@@ -863,7 +852,7 @@ static int RenderDirectionalLights(
 		FLightSceneInfo* DirectionalLight = Scene.GetMobileDirectionalLightForView(ChannelIdx, View);
 		if (DirectionalLight)
 		{
-			RenderDirectionalLight(RHICmdList, Scene, View, DefaultLightMaterial, *DirectionalLight, ChannelIdx, bInlineReflectionAndSky, DynamicBentNormalAOTexture);
+			RenderDirectionalLight(RHICmdList, Scene, View, DefaultLightMaterial, *DirectionalLight, ChannelIdx, bInlineReflectionAndSky);
 		}
 	}
 
