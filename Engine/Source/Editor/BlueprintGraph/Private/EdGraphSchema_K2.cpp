@@ -5189,10 +5189,10 @@ bool UEdGraphSchema_K2::FindFunctionParameterDefaultValue(const UFunction* Funct
 	else
 	{
 		const FName MetadataCppDefaultValueKey(*(FString(TEXT("CPP_Default_")) + Param->GetName()));
-		const FString& MetadataCppDefaultValue = Function->GetMetaData(MetadataCppDefaultValueKey);
-		if (!MetadataCppDefaultValue.IsEmpty())
+		const FString* MetadataCppDefaultValue = Function->FindMetaData(MetadataCppDefaultValueKey);
+		if (MetadataCppDefaultValue)
 		{
-			OutString = MetadataCppDefaultValue;
+			OutString = *MetadataCppDefaultValue;
 			bHasAutomaticValue = true;
 		}
 	}
