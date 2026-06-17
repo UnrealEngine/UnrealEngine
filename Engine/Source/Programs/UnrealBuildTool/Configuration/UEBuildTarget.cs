@@ -1238,6 +1238,15 @@ namespace UnrealBuildTool
 			}
 			return true;
 		}
+
+		/// <summary>
+		/// Expose UEBuildTarget.MakeBinaryFileName to external code, broadening who can use the single point of truth for
+		/// naming an output binary, like Foo.exe or Foo-Win64-Debug.exe.
+		/// </summary>
+		public static string MakeExecutableFileName(string BinaryName, string Separator, UnrealTargetPlatform Platform, UnrealTargetConfiguration Configuration, UnrealArchitectures Architectures, UnrealTargetConfiguration UndecoratedConfiguration)
+		{
+			return UEBuildTarget.MakeBinaryFileName(BinaryName, Separator, Platform, Configuration, Architectures, UndecoratedConfiguration, UEBuildBinaryType.Executable);
+		}
 	}
 
 	/// <summary>
