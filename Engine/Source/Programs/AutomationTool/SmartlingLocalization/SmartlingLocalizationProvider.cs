@@ -102,6 +102,33 @@ namespace EpicGames.SmartlingLocalization
 		// 	// @TODOLocalization: Throw an exception if the config data is null/invalid 
 		// }
 
+		// Returns Smartling file URIs, fetching it once per Smartling project and caching it for the lifetime of the process.
+		private async Task<HashSet<string>> GetOrFetchExistingSmartlingFileUris(List<string> Logs)
+		{
+			string ProjectId = Config.ProjectId;
+			await ExistingFileUrisSemaphore.WaitAsync();
+			try
+			{
+				if (CachedExistingFileUrisByProject.TryGetValue(ProjectId, out HashSet<string> Cached))
+				{
+					Logs.Add($"Using cached Smartling file list ({Cached?.Count ?? 0} files) for project '{ProjectId}'.");
+					return Cached;
+				}
+
+				HashSet<string> Result = await GetExistingSmartlingFileUris(Logs);
+				// Only cache a successful lookup.
+				if (Result != null)
+				{
+					CachedExistingFileUrisByProject[ProjectId] = Result;
+				}
+				return Result;
+			}
+			finally
+			{
+				ExistingFileUrisSemaphore.Release();
+			}
+		}
+
 		// Queries Smartling for the set of file URIs that currently exist in the project, so the download step can
 		// skip files that have never been uploaded (each of which would otherwise cost a failed download round-trip
 		// per culture).
@@ -111,9 +138,9 @@ namespace EpicGames.SmartlingLocalization
 		{
 			var ExistingFileUris = new HashSet<string>(StringComparer.Ordinal);
 
-			string FileListEndpoint = $"https://api.smartling.com/files-api/v2/projects/{Config.ProjectId}/file/list";
-			// The endpoint is paginated and Smartling caps the page size at 500. Page through until we've seen everything.
-			const int PageSize = 500;
+			string FileListEndpoint = $"https://api.smartling.com/files-api/v2/projects/{Config.ProjectId}/files/list";
+			// The endpoint is paginated and Smartling caps the page size at 100. Page through until we've seen everything.
+			const int PageSize = 100;
 			int Offset = 0;
 			int MaxTries = 5;
 
@@ -207,7 +234,7 @@ namespace EpicGames.SmartlingLocalization
 
 			// Find out which files actually exist in Smartling up front so we can skip downloads for files that were never uploaded
 			List<string> PreflightLogs = new List<string>();
-			HashSet<string> ExistingFileUris = await GetExistingSmartlingFileUris(PreflightLogs);
+			HashSet<string> ExistingFileUris = await GetOrFetchExistingSmartlingFileUris(PreflightLogs);
 			lock (LoggerLock)
 			{
 				foreach (string Log in PreflightLogs)
@@ -801,5 +828,9 @@ namespace EpicGames.SmartlingLocalization
 		private SmartlingAuthenticationToken AuthenticationToken;
 		private readonly SemaphoreSlim AuthenticationTokenSemaphore= new SemaphoreSlim(1, 1);
 		private readonly Object LoggerLock = new object();
+
+		// Cache of existing Smartling file URIs keyed by project id
+		private static readonly Dictionary<string, HashSet<string>> CachedExistingFileUrisByProject = new Dictionary<string, HashSet<string>>();
+		private static readonly SemaphoreSlim ExistingFileUrisSemaphore = new SemaphoreSlim(1, 1);
 	}
 }
