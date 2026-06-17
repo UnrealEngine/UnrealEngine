@@ -298,6 +298,34 @@ struct FNiagaraDistributionRangeVector3 : public FNiagaraDistributionBase
 };
 
 USTRUCT()
+struct FNiagaraDistributionRangeVector4 : public FNiagaraDistributionBase
+{
+	GENERATED_BODY()
+
+	FNiagaraDistributionRangeVector4() = default;
+	explicit FNiagaraDistributionRangeVector4(const FVector4f& ConstantValue) { InitConstant(ConstantValue); }
+
+	static FVector4f GetDefaultValue() { return FVector4f::Zero(); }
+
+	UPROPERTY(EditAnywhere, Category = "Parameters")
+	FVector4f Min = GetDefaultValue();
+
+	UPROPERTY(EditAnywhere, Category = "Parameters")
+	FVector4f Max = GetDefaultValue();
+
+	NIAGARA_API void InitConstant(const FVector4f& Value);
+	NIAGARA_API void InitRange(const FVector4f& MinValue, const FVector4f& MaxValue);
+	NIAGARA_API FNiagaraStatelessRangeVector4 CalculateRange(const FVector4f& Default = GetDefaultValue()) const;
+
+#if WITH_EDITORONLY_DATA
+	virtual bool AllowDistributionMode(ENiagaraDistributionMode InMode, const FProperty* Property) const override { return InternalAllowRangeDistribution(InMode, Property); }
+	virtual int32 GetBaseNumberOfChannels() const override { return 4; }
+	NIAGARA_API virtual void UpdateValuesFromDistribution() override;
+	virtual FNiagaraTypeDefinition GetBindingTypeDef() const { return FNiagaraTypeDefinition::GetVec4Def(); }
+#endif
+};
+
+USTRUCT()
 struct FNiagaraDistributionRangeColor : public FNiagaraDistributionBase
 {
 	GENERATED_BODY()

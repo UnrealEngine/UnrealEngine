@@ -13,6 +13,7 @@ public:
 	static TSharedRef<IPropertyTypeCustomization> MakeFloatInstance();
 	static TSharedRef<IPropertyTypeCustomization> MakeVector2Instance();
 	static TSharedRef<IPropertyTypeCustomization> MakeVector3Instance();
+	NIAGARAEDITOR_API static TSharedRef<IPropertyTypeCustomization> MakeVector4Instance();
 	static TSharedRef<IPropertyTypeCustomization> MakePositionInstance();
 	static TSharedRef<IPropertyTypeCustomization> MakeColorInstance();
 	static TSharedRef<IPropertyTypeCustomization> MakeRotatorInstance();

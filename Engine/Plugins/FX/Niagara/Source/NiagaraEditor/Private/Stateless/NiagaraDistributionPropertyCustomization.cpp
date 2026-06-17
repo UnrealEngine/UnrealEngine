@@ -1252,6 +1252,26 @@ TSharedRef<IPropertyTypeCustomization> FNiagaraDistributionPropertyCustomization
 	return MakeShareable<FNiagaraDistributionPropertyCustomization>(new FNiagaraDistributionPropertyCustomization(Vector3DistributionPropertyHandleToDistributionAdapter));
 }
 
+TSharedRef<IPropertyTypeCustomization> FNiagaraDistributionPropertyCustomization::MakeVector4Instance()
+{
+	FPropertyHandleToDistributionAdapter Vector4DistributionPropertyHandleToDistributionAdapter = FPropertyHandleToDistributionAdapter::CreateLambda([](TSharedRef<IPropertyHandle> Vector4DistributionPropertyHandle)
+	{
+		void* ValueData = nullptr;
+		TArray<UObject*> OuterObjects;
+		Vector4DistributionPropertyHandle->GetOuterObjects(OuterObjects);
+		if (OuterObjects.Num() == 1 && Vector4DistributionPropertyHandle->GetValueData(ValueData) == FPropertyAccess::Success)
+		{
+			FNiagaraDistributionBase* Vector4Distribution = static_cast<FNiagaraDistributionBase*>(ValueData);
+			TSharedRef<FNiagaraDistributionAdapter> DistributionAdapter = MakeShared<FNiagaraDistributionAdapter>();
+			DistributionAdapter->Initialize(Vector4DistributionPropertyHandle, OuterObjects[0], Vector4Distribution, 4);
+			return DistributionAdapter;
+		}
+		return MakeShared<FNiagaraDistributionAdapter>();
+	});
+
+	return MakeShareable<FNiagaraDistributionPropertyCustomization>(new FNiagaraDistributionPropertyCustomization(Vector4DistributionPropertyHandleToDistributionAdapter));
+}
+
 TSharedRef<IPropertyTypeCustomization> FNiagaraDistributionPropertyCustomization::MakePositionInstance()
 {
 	return MakeVector3Instance();

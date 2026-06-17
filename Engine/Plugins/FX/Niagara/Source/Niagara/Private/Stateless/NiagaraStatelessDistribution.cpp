@@ -458,6 +458,32 @@ FNiagaraStatelessRangeVector3 FNiagaraDistributionRangeVector3::CalculateRange(c
 	return Mode == ENiagaraDistributionMode::UniformConstant ? FNiagaraStatelessRangeVector3(Min, Min) : FNiagaraStatelessRangeVector3(Min, Max);
 }
 
+void FNiagaraDistributionRangeVector4::InitConstant(const FVector4f& Value)
+{
+	Mode = ENiagaraDistributionMode::NonUniformConstant;
+	Min = Value;
+	Max = Value;
+#if WITH_EDITORONLY_DATA
+	ChannelConstantsAndRanges = TArray<float>({ Value.X, Value.Y, Value.Z, Value.W });
+#endif
+}
+
+void FNiagaraDistributionRangeVector4::InitRange(const FVector4f& MinValue, const FVector4f& MaxValue)
+{
+	Mode = ENiagaraDistributionMode::NonUniformRange;
+	Min = MinValue;
+	Max = MaxValue;
+#if WITH_EDITORONLY_DATA
+	ChannelConstantsAndRanges = TArray<float>({ MinValue.X, MinValue.Y, MinValue.Z, MinValue.W,
+	                                            MaxValue.X, MaxValue.Y, MaxValue.Z, MaxValue.W });
+#endif
+}
+
+FNiagaraStatelessRangeVector4 FNiagaraDistributionRangeVector4::CalculateRange(const FVector4f& Default) const
+{
+	return Mode == ENiagaraDistributionMode::UniformConstant ? FNiagaraStatelessRangeVector4(Min, Min) : FNiagaraStatelessRangeVector4(Min, Max);
+}
+
 void FNiagaraDistributionRangeColor::InitConstant(const FLinearColor& Value)
 {
 	Mode = ENiagaraDistributionMode::NonUniformConstant;
@@ -1085,6 +1111,21 @@ void FNiagaraDistributionRangeVector3::UpdateValuesFromDistribution()
 		ChannelConstantsAndRanges,
 		ChannelCurves,
 		3,
+		ValuesTimeRange,
+		[this](int32 Num) {},
+		[this](int32 ValueIndex, int32 ChannelIndex) -> float& { return ValueIndex == 0 ? Min[ChannelIndex] : Max[ChannelIndex]; },
+		MaxLutSampleCount
+	);
+}
+
+void FNiagaraDistributionRangeVector4::UpdateValuesFromDistribution()
+{
+	FVector2f ValuesTimeRange;
+	NiagaraStatelessDistributionPrivate::UpdateDistributionValues(
+		Mode,
+		ChannelConstantsAndRanges,
+		ChannelCurves,
+		4,
 		ValuesTimeRange,
 		[this](int32 Num) {},
 		[this](int32 ValueIndex, int32 ChannelIndex) -> float& { return ValueIndex == 0 ? Min[ChannelIndex] : Max[ChannelIndex]; },
