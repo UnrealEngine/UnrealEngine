@@ -6,17 +6,27 @@
 
 #include "CoreMinimal.h"
 
+class FArchive;
+class FLinkerSave;
+class UObject;
+
 struct FSerializeOverrideContext
 {
 	enum class EType
 	{
+		WRITE,
+		SAVED,
 		OBJECT,
 		PROPERTIES,
 	};
 
 	EType					Type;
-	const class UObject*	Object;
-	class FArchive*			Archive;
+	union
+	{
+		const UObject*		Object;
+		FLinkerSave*		LinkerSave;
+	};
+	FArchive*				Archive;
 };
 
 extern COREUOBJECT_API bool (*GSerializeOverride)(const FSerializeOverrideContext&);

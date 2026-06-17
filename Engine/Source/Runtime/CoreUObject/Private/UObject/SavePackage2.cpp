@@ -38,6 +38,7 @@
 #include "Serialization/LargeMemoryWriter.h"
 #include "Serialization/PackageWriter.h"
 #include "Serialization/PropertyLocalizationDataGathering.h"
+#include "Serialization/SerializationHooksInternal.h"
 #include "Serialization/UnversionedPropertySerialization.h"
 #include "Serialization/ImportTypeHierarchy.h"
 #include "UObject/ArchiveCookContext.h"
@@ -3851,6 +3852,8 @@ AUTORTFM_DISABLE ESavePackageResult SaveHarvestedRealms(FSaveContext& SaveContex
 		Linker.SetSavingOptionalObject(bOriginalSavingOptionalObject);
 	}
 
+	UE_SERIALIZE_INTERNAL(WRITE, .LinkerSave=SaveContext.GetLinker());
+
 	const int64 EndOfExportsOffset = SaveContext.GetLinker()->Tell();
 
 	// When not using a PackageWriter, VirtualExportsFileOffset is identical to the offset in the
@@ -3942,6 +3945,8 @@ AUTORTFM_DISABLE ESavePackageResult SaveHarvestedRealms(FSaveContext& SaveContex
 	{
 		return SaveContext.Result;
 	}
+
+	UE_SERIALIZE_INTERNAL(SAVED, .LinkerSave=SaveContext.GetLinker());
 
 	// Finalize File Write
 	SlowTask.EnterProgressFrame();
