@@ -5625,6 +5625,9 @@ export type AddBuildHealthFiltersRequest = {
 
 	/// The filter query.
 	filterQuery: string;
+
+	/// Whether the filter is personal (visible only to its owner). When false, the filter is shared/global.
+	personal?: boolean;
 }
 
 /**
@@ -5666,6 +5669,9 @@ export type GetBuildHealthFilterResponse = {
 
 	/// The query of the filter.
 	filterQuery: string;
+
+	/// Whether the filter is personal (visible only to its owner). When false, the filter is shared/global.
+	personal: boolean;
 
 	/// The last updated time of the filter.
 	updateTimeUtc: Date | string;

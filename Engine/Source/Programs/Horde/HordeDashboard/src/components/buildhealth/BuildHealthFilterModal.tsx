@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import { Dialog, DialogType, Label, PrimaryButton, Stack, TextField } from "@fluentui/react";
+import { Dialog, DialogType, Label, PrimaryButton, Stack, TextField, Toggle } from "@fluentui/react";
 import backend from "horde/backend";
 import { AddBuildHealthFiltersRequest, GetBuildHealthFilterResponse, UpdateBuildHealthFiltersRequest } from "horde/backend/Api";
 import { useState } from "react";
@@ -164,6 +164,9 @@ export type BuildHealthFilterModalProps = {
 
     // The delegate to execute when the Build Health Filter has been deleted.
     onDeleteSuccess?: (oldFilterProjectId?: string) => any;
+
+    // Whether the current user is allowed to create shared (global) filters. When false, new filters are forced personal.
+    canCreateShared: boolean;
 };
 
 // #endregion -- Private Types --
@@ -175,26 +178,27 @@ export type BuildHealthFilterModalProps = {
  * @param Props that describe the Build Health Filter to use for the modal, and all delegates to use for operations. 
  * @returns The component.
  */
-export const BuildHealthFilterModal: React.FC<BuildHealthFilterModalProps> = ({ buildHealthFilter, onDismiss, onSaveSuccess, onDeleteSuccess, onRevert }) => {
+export const BuildHealthFilterModal: React.FC<BuildHealthFilterModalProps> = ({ buildHealthFilter, onDismiss, onSaveSuccess, onDeleteSuccess, onRevert, canCreateShared }) => {
     const theme = getHordeTheme();
 
     if (buildHealthFilter === undefined) {
         return;
     }
 
-    const [state, setState] = useState<{ filterName: string, filterDescription?: string }>(buildHealthFilter !== null && (buildHealthFilter.filterName !== undefined || buildHealthFilter.filterDescription !== undefined) ? { filterName: buildHealthFilter.filterName, filterDescription: buildHealthFilter.filterDescription } : { filterName: "", filterDescription: undefined });
+    const [state, setState] = useState<{ filterName: string, filterDescription?: string, personal: boolean }>(buildHealthFilter !== null && (buildHealthFilter.filterName !== undefined || buildHealthFilter.filterDescription !== undefined) ? { filterName: buildHealthFilter.filterName, filterDescription: buildHealthFilter.filterDescription, personal: buildHealthFilter.personal } : { filterName: "", filterDescription: undefined, personal: buildHealthFilter.personal });
     const isNewFilter: boolean = buildHealthFilter.filterId === null;
     const isAdmin: boolean = dashboard.hordeGenericAdmin;
     const isOwner: boolean = buildHealthFilter.filterOwner !== null && buildHealthFilter.filterOwner.id == dashboard.userId;
     const isEditorOwner: boolean = isOwner || isAdmin;
     const isOldAndNewDiff: boolean = buildHealthFilter.oldHumanReadableQuery !== buildHealthFilter.newHumanReadableQuery || buildHealthFilter.filterName !== state.filterName || buildHealthFilter.filterDescription !== state.filterDescription;
     const hasHumanReadanbleOldQuery: boolean = buildHealthFilter.oldHumanReadableQuery !== null;
+    const canEditVisibility: boolean = isNewFilter && canCreateShared;
 
     // #region -- Action Handlers --
 
     async function Save(): Promise<GetBuildHealthFilterResponse | null> {
         if (buildHealthFilter?.filterId === null) {
-            let request: AddBuildHealthFiltersRequest = { filterName: state.filterName, filterDescription: state.filterDescription, filterProject: buildHealthFilter.filterProjectId, filterQuery: buildHealthFilter.oldFilterQuery };
+            let request: AddBuildHealthFiltersRequest = { filterName: state.filterName, filterDescription: state.filterDescription, filterProject: buildHealthFilter.filterProjectId, filterQuery: buildHealthFilter.oldFilterQuery, personal: canCreateShared ? state.personal : true };
             let response: GetBuildHealthFilterResponse = await backend.addBuildHealthProjectFilter(request);
 
             return response;
@@ -210,7 +214,8 @@ export const BuildHealthFilterModal: React.FC<BuildHealthFilterModalProps> = ({ 
             return null;
         }
 
-        let request: AddBuildHealthFiltersRequest = { filterName: state.filterName, filterDescription: state.filterDescription, filterProject: buildHealthFilter.filterProjectId, filterQuery: buildHealthFilter.newFilterQuery };
+        // Save As Copy is a create; non-privileged users always produce a personal copy regardless of the source filter.
+        let request: AddBuildHealthFiltersRequest = { filterName: state.filterName, filterDescription: state.filterDescription, filterProject: buildHealthFilter.filterProjectId, filterQuery: buildHealthFilter.newFilterQuery, personal: canCreateShared ? state.personal : true };
         let response: GetBuildHealthFilterResponse = await backend.addBuildHealthProjectFilter(request);
 
         return response;
@@ -308,6 +313,16 @@ export const BuildHealthFilterModal: React.FC<BuildHealthFilterModalProps> = ({ 
                         whiteSpace: "nowrap",
                     }
                 }}
+            />
+            <Toggle
+                label="Visibility"
+                inlineLabel
+                onText="Personal"
+                offText="Global (Shared)"
+                checked={state.personal}
+                disabled={!canEditVisibility}
+                onChange={(_, checked) => { setState({ ...state, personal: !!checked }); }}
+                styles={{ root: { marginTop: 12 } }}
             />
             <TextField
                 label="Description"

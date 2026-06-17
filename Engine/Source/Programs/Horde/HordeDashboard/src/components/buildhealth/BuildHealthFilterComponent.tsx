@@ -1,4 +1,4 @@
-import { DirectionalHint, IconButton, IDropdownOption, ISelectableOption, Label, Stack, TooltipHost } from "@fluentui/react";
+import { DirectionalHint, DropdownMenuItemType, IconButton, IDropdownOption, ISelectableOption, Label, Stack, TooltipHost } from "@fluentui/react";
 import { GetBuildHealthFilterResponse, GetThinUserInfoResponse } from "horde/backend/Api";
 import { BuildHealthDataHandler } from "./BuildHealthDataHandler";
 import { BuildHealthOptionsController } from "./BuildHealthOptionsController";
@@ -25,7 +25,9 @@ function constructEditableBuildHealthFilter(buildHealthFilter: GetBuildHealthFil
         let currentProject: string | null = buildHealthOptions.getCurrentProject()!;
         let currentOptionsString = toNavigationQuery(buildHealthOptions.state, buildHealthOptions.uiState, buildHealthOptions.querySchemaVersion, handler).toString();
         let humanReadableQuery = parseBuildHealthQueryParams(new URLSearchParams(currentOptionsString));
-        return EditableBuildHealthFilter.produceNew(currentProject, currentOptionsString, JSON.stringify(humanReadableQuery, null, 2))
+        // Users without shared write access can only create personal filters, so default new filters to personal for them.
+        let defaultPersonal: boolean = !handler.hasBuildHealthFilterWriteAccess;
+        return EditableBuildHealthFilter.produceNew(currentProject, currentOptionsString, JSON.stringify(humanReadableQuery, null, 2), defaultPersonal)
     }
 }
 
@@ -68,13 +70,16 @@ export class EditableBuildHealthFilter {
     /// The filter owner. If null, there is no prior state (new filter).
     filterOwner: GetThinUserInfoResponse | null;
 
+    /// Whether the filter is personal (visible only to its owner). When false, the filter is shared/global.
+    personal: boolean;
+
     /// The old query, in human readable form. If null, there is no prior state (new filter).
     oldHumanReadableQuery: string | null;
 
     /// The new query, in human readable form.
     newHumanReadableQuery: string;
 
-    private constructor(filterName: string, filterQuery: string, newFilterQuery: string, oldHumanReadableQuery: string | null, newHumanReadableQuery: string, filterId: string | null, filterProject: string, owner: GetThinUserInfoResponse | null, lastUpdated: Date | string | null, filterDescription?: string) {
+    private constructor(filterName: string, filterQuery: string, newFilterQuery: string, oldHumanReadableQuery: string | null, newHumanReadableQuery: string, filterId: string | null, filterProject: string, owner: GetThinUserInfoResponse | null, lastUpdated: Date | string | null, personal: boolean, filterDescription?: string) {
         this.filterName = filterName;
         this.filterDescription = filterDescription;
         this.oldFilterQuery = filterQuery;
@@ -84,6 +89,7 @@ export class EditableBuildHealthFilter {
         this.newHumanReadableQuery = newHumanReadableQuery;
         this.filterProjectId = filterProject;
         this.filterOwner = owner;
+        this.personal = personal;
         this.lastUpdated = lastUpdated === null ? null : new Date(lastUpdated);
     }
 
@@ -96,7 +102,7 @@ export class EditableBuildHealthFilter {
      * @returns The editable form of the existing filter.
      */
     static produceFromExisting(existingFilter: GetBuildHealthFilterResponse, newFilterQuery: string, oldHumanReadableQuery: string, newHumanReadableQuery: string): EditableBuildHealthFilter {
-        return new EditableBuildHealthFilter(existingFilter.filterName, existingFilter.filterQuery, newFilterQuery, oldHumanReadableQuery, newHumanReadableQuery, existingFilter.id, existingFilter.filterProject, existingFilter.owner, existingFilter.updateTimeUtc, existingFilter.filterDescription);
+        return new EditableBuildHealthFilter(existingFilter.filterName, existingFilter.filterQuery, newFilterQuery, oldHumanReadableQuery, newHumanReadableQuery, existingFilter.id, existingFilter.filterProject, existingFilter.owner, existingFilter.updateTimeUtc, existingFilter.personal, existingFilter.filterDescription);
     }
 
     /**
@@ -104,10 +110,11 @@ export class EditableBuildHealthFilter {
      * @param projectId The project the Build Health Filter belongs to.
      * @param newFilterQuery The new filter query to apply.
      * @param newHumanReadableQuery The new human readable query filter.
+     * @param personal Whether the new filter defaults to personal (visible only to its owner).
      * @returns The editable form of the new filter.
      */
-    static produceNew(projectId: string, newFilterQuery: string, newHumanReadableQuery: string) {
-        return new EditableBuildHealthFilter("New Filter", newFilterQuery, newFilterQuery, null, newHumanReadableQuery, null, projectId, null, null);
+    static produceNew(projectId: string, newFilterQuery: string, newHumanReadableQuery: string, personal: boolean) {
+        return new EditableBuildHealthFilter("New Filter", newFilterQuery, newFilterQuery, null, newHumanReadableQuery, null, projectId, null, null, personal);
     }
 }
 
@@ -135,11 +142,11 @@ const ProjectFilterDropdownSingle: React.FC<{ handler: BuildHealthDataHandler, b
 
     let generateToolTip = (castedOption: IDropdownOption<BuildHealthFilterOptionData>): JSX.Element | undefined => {
         if (!castedOption.data || castedOption.data.underylingObject === undefined) {
-            return handler.hasBuildHealthFilterWriteAccess ? (
+            return (
                 <div>
                     Select to make a new filter.
                 </div>
-            ) : undefined;
+            );
         }
 
         const owner = castedOption.data.underylingObject.owner?.name ?? "N/A";
@@ -170,7 +177,7 @@ const ProjectFilterDropdownSingle: React.FC<{ handler: BuildHealthDataHandler, b
     buildHealthFilters.sort((a, b) => a.filterName.localeCompare(b.filterName));
 
     const doptions: IDropdownOption<BuildHealthFilterOptionData>[] = [];
-    const defaultSelectLabel: string = handler.hasBuildHealthFilterWriteAccess ? "(New)" : "Select a Filter";
+    const defaultSelectLabel: string = "(New)";
 
     doptions.push({
         key: "empty",
@@ -178,7 +185,7 @@ const ProjectFilterDropdownSingle: React.FC<{ handler: BuildHealthDataHandler, b
         data: undefined
     });
 
-    buildHealthFilters.map((projectFilter: GetBuildHealthFilterResponse) => {
+    const toOption = (projectFilter: GetBuildHealthFilterResponse): IDropdownOption<BuildHealthFilterOptionData> => {
         if (projectFilter.id === selectedFilterId) {
             selectedFilter = projectFilter;
         }
@@ -190,25 +197,64 @@ const ProjectFilterDropdownSingle: React.FC<{ handler: BuildHealthDataHandler, b
             underylingObject: projectFilter
         };
 
-        doptions.push({
+        return {
             key: listParam.id,
             text: listParam.text,
             data: listParam
-        });
-    });
+        };
+    };
+
+    // Shared (global) filters appear first under a "Shared" header, followed by the user's personal filters under a
+    // "Personal" header. Filters are already sorted by name within each group.
+    const sharedFilters: GetBuildHealthFilterResponse[] = buildHealthFilters.filter(f => !f.personal);
+    const personalFilters: GetBuildHealthFilterResponse[] = buildHealthFilters.filter(f => f.personal);
+
+    if (sharedFilters.length > 0) {
+        doptions.push({ key: "header-shared", text: "Shared", itemType: DropdownMenuItemType.Header });
+        sharedFilters.forEach(f => doptions.push(toOption(f)));
+    }
+
+    if (personalFilters.length > 0) {
+        doptions.push({ key: "header-personal", text: "Personal", itemType: DropdownMenuItemType.Header });
+        personalFilters.forEach(f => doptions.push(toOption(f)));
+    }
 
     let iconName: string = selectedFilterId === null ? "Save" : "Edit";
     let computedSelectedKey: string = selectedFilterId === null ? "empty" : selectedFilterId;
 
+    const isSelectedPersonal: boolean = selectedFilter !== null && (selectedFilter as GetBuildHealthFilterResponse).personal;
+
     const lowerFilter = filterText.toLowerCase();
+    // Keep group headers and the "(New)" entry; filter only the selectable filter rows by name. Afterwards drop any
+    // header whose group ended up empty so we don't render an orphaned "Shared"/"Personal" label.
+    const pruneEmptyGroups = (options: IDropdownOption<BuildHealthFilterOptionData>[]): IDropdownOption<BuildHealthFilterOptionData>[] => {
+        const result: IDropdownOption<BuildHealthFilterOptionData>[] = [];
+        for (let i = 0; i < options.length; i++) {
+            if (options[i].itemType === DropdownMenuItemType.Header) {
+                let hasChild = false;
+                for (let j = i + 1; j < options.length && options[j].itemType !== DropdownMenuItemType.Header; j++) {
+                    if (options[j].data) {
+                        hasChild = true;
+                        break;
+                    }
+                }
+                if (hasChild) {
+                    result.push(options[i]);
+                }
+            } else {
+                result.push(options[i]);
+            }
+        }
+        return result;
+    };
     const filteredOptions = filterText
-        ? doptions.filter(o => o.text.toLowerCase().includes(lowerFilter))
+        ? pruneEmptyGroups(doptions.filter(o => o.itemType === DropdownMenuItemType.Header || !o.data || o.text.toLowerCase().includes(lowerFilter)))
         : doptions;
 
     return (
         <Stack>
             <TooltipHost
-                content="Saved filters for the selected project. Write access required to create new filters."
+                content="Saved filters for the selected project. Anyone can create personal filters; creating shared filters requires write access."
                 calloutProps={{ directionalHint: DirectionalHint.rightCenter }}>
                 <Label>Project Filters</Label>
             </TooltipHost>
@@ -246,6 +292,14 @@ const ProjectFilterDropdownSingle: React.FC<{ handler: BuildHealthDataHandler, b
                             return null;
                         }
 
+                        if (castedOption.itemType === DropdownMenuItemType.Header) {
+                            return (
+                                <div style={{ fontWeight: 600, opacity: 0.75, padding: '4px 0' }}>
+                                    {castedOption.text}
+                                </div>
+                            );
+                        }
+
                         return (
                             <TooltipHost content={generateToolTip(castedOption)}
                                 calloutProps={{ directionalHint: DirectionalHint.rightCenter }}
@@ -278,10 +332,9 @@ const ProjectFilterDropdownSingle: React.FC<{ handler: BuildHealthDataHandler, b
                         requestFilterApplication(query, buildHealthOptions, handler);
                     }}>
                 </SearchableDropdown>
-                {/* Only show the button if the user has write access for Build Health Filters. */}
+                {/* Any user can create or edit a filter; the modal restricts creating shared filters to authorized users. */}
                 {
-                    handler.hasBuildHealthFilterWriteAccess
-                    && (
+                    (
                         <TooltipHost
                             content="Promotes or updates the current filter selection to the server."
                             directionalHint={DirectionalHint.rightTopEdge}
@@ -304,15 +357,17 @@ const ProjectFilterDropdownSingle: React.FC<{ handler: BuildHealthDataHandler, b
                         </TooltipHost>
                     )
                 }
-                {/* Share Filter Link — copies a URL that, when opened, will apply this saved filter. */}
+                {/* Share Filter Link — copies a URL that, when opened, will apply this saved filter. Personal filters
+                    are private to their owner, so sharing a link to them is disabled. */}
                 {
                     selectedFilterId !== null
                     && (
                         <TooltipHost
-                            content={linkCopied ? "Link copied!" : "Copy a shareable link to this filter"}
+                            content={isSelectedPersonal ? "Personal filters are private and can't be shared via link" : (linkCopied ? "Link copied!" : "Copy a shareable link to this filter")}
                             directionalHint={DirectionalHint.rightTopEdge}
                         >
                             <IconButton
+                                disabled={isSelectedPersonal}
                                 iconProps={{ iconName: linkCopied ? "CheckMark" : "Link" }}
                                 styles={{
                                     root: {
@@ -357,6 +412,7 @@ export const BuildHealthFilterComponent: React.FC<{ handler: BuildHealthDataHand
 
     let modalProperties: BuildHealthFilterModalProps = {
         buildHealthFilter: selectedFilter,
+        canCreateShared: handler.hasBuildHealthFilterWriteAccess,
         onDismiss: () => {
             setModalVisible(false);
         },
