@@ -659,6 +659,7 @@ UE_DECLARE_CAMERA_DEBUG_BLOCK_START(GAMEPLAYCAMERAS_API, FBlendStackEntryCameraD
 	UE_DECLARE_CAMERA_DEBUG_BLOCK_FIELD(FBlendStackEntryID, EntryID)
 	UE_DECLARE_CAMERA_DEBUG_BLOCK_FIELD(FString, CameraRigName)
 	UE_DECLARE_CAMERA_DEBUG_BLOCK_FIELD(bool, bIsFrozen)
+	UE_DECLARE_CAMERA_DEBUG_BLOCK_CUSTOM_SLATEIM_SUPPORT()
 UE_DECLARE_CAMERA_DEBUG_BLOCK_END()
 
 UE_DEFINE_CAMERA_DEBUG_BLOCK_WITH_FIELDS(FBlendStackEntryCameraDebugBlock)
@@ -749,6 +750,36 @@ void FBlendStackSummaryCameraDebugBlock::OnDebugDraw(const FCameraDebugBlockDraw
 	Renderer.AddText(TEXT("%d entries"), NumEntries);
 }
 
+#ifdef WITH_SLATEIM
+
+void FBlendStackSummaryCameraDebugBlock::OnDebugSlateIMDraw(const FCameraDebugDrawSlateIMParams& Params, const FCameraSlateIMAdapter& SlateIMAdapter)
+{
+	const FCameraDebugColors& Colors = FCameraDebugColors::Get();
+
+	if (BlendStackLayer != ECameraRigLayer::None)
+	{
+		SlateIMAdapter.RawTableRow(FString::Printf(TEXT("%s"), *StaticEnum<ECameraRigLayer>()->GetNameStringByValue((int64)BlendStackLayer)), TEXT(""), FString::Printf(TEXT("%d entries"), NumEntries));
+	}
+	else
+	{
+		SlateIMAdapter.RawTableRow(TEXT("Blend Stack"), TEXT(""), FString::Printf(TEXT("%d entries"), NumEntries));
+	}
+
+	TArrayView<FCameraDebugBlock*> ChildrenView(GetChildren());
+	TArrayView<FCameraDebugBlock*> AttachmentView(GetAttachments());
+
+	if (ChildrenView.Num() > 0 || AttachmentView.Num() > 0)
+	{
+		if (SlateIMAdapter.BeginTableRowChildren())
+		{
+			DebugSlateIMDrawChildren(Params, SlateIMAdapter);
+		}
+		SlateIMAdapter.EndTableRowChildren();
+	}	
+}
+
+#endif
+
 void FBlendStackSummaryCameraDebugBlock::OnSerialize(FArchive& Ar)
 {
 	Ar << NumEntries;
@@ -781,12 +812,49 @@ void FBlendStackEntryCameraDebugBlock::OnDebugDraw(const FCameraDebugBlockDrawPa
 	}
 }
 
+#ifdef WITH_SLATEIM
+
+void FBlendStackEntryCameraDebugBlock::OnDebugSlateIMDraw(const FCameraDebugDrawSlateIMParams& Params, const FCameraSlateIMAdapter& SlateIMAdapter)
+{
+	const FCameraDebugColors& Colors = FCameraDebugColors::Get();
+	SlateIMAdapter.RawTableRow(TEXT("Blend Stack Entry"), TEXT(""), CameraRigName, EntryColor.ToFColor(false));
+
+	if (SlateIMAdapter.BeginTableRowChildren())
+	{
+		SlateIMAdapter.TableRow(TEXT("ID"), LexToString(EntryID), Colors.Passive);
+		if (bIsFrozen)
+		{
+			SlateIMAdapter.TableRow(TEXT("Frozen"), true, Colors.Notice2);
+		}
+
+		DebugSlateIMDrawChildren(Params, SlateIMAdapter);
+	}
+	SlateIMAdapter.EndTableRowChildren();
+}
+
+#endif
+
 UE_DEFINE_CAMERA_DEBUG_BLOCK(FBlendStackCameraDebugBlock);
 
 void FBlendStackCameraDebugBlock::OnSerialize(FArchive& Ar)
 {
 	Ar << StartEndColors;
 }
+
+#ifdef WITH_SLATEIM
+void FBlendStackCameraDebugBlock::OnDebugSlateIMDraw(const FCameraDebugDrawSlateIMParams& Params, const FCameraSlateIMAdapter& Adapter)
+{
+	// Manually draw children directly underneath to make the tree tidier
+	TArrayView<FCameraDebugBlock*> ChildrenView(GetChildren());
+	if (ChildrenView.Num() > 0)
+	{
+		for (FCameraDebugBlock* Child : ChildrenView)
+		{
+			Child->DebugSlateIMDraw(Params, Adapter);
+		}
+	}
+}
+#endif // #ifdef WITH_SLATEIM
 
 #endif  // UE_GAMEPLAY_CAMERAS_DEBUG
 

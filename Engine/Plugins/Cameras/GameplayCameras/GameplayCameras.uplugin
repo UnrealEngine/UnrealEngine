@@ -27,6 +27,11 @@
 		{
 			"Name": "TemplateSequence",
 			"Enabled": true
+		},
+		{
+			"Name": "SlateIM",
+			"Enabled": true,
+			"TargetConfigurationDenyList": [ "Shipping" ]
 		}
 	],
 	"Modules" :

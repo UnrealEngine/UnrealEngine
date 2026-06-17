@@ -23,6 +23,12 @@ class UCanvas;
 class URootCameraNode;
 struct FMinimalViewInfo;
 
+#if UE_GAMEPLAY_CAMERAS_DEBUG
+#ifdef WITH_SLATEIM
+class FGameplayCamerasSlateIMDebugWindow;
+#endif // #ifdef WITH_SLATEIM
+#endif // #if UE_GAMEPLAY_CAMERAS_DEBUG
+
 namespace UE::Cameras
 {
 
@@ -292,6 +298,11 @@ public:
 
 #if UE_GAMEPLAY_CAMERAS_DEBUG
 	GAMEPLAYCAMERAS_API void DebugUpdate(const FCameraSystemDebugUpdateParams& Params);
+
+	#ifdef WITH_SLATEIM
+	GAMEPLAYCAMERAS_API void DebugDrawSlateIM();
+	#endif // #ifdef WITH_SLATEIM
+
 #endif  // UE_GAMEPLAY_CAMERAS_DEBUG
 
 private:
@@ -309,6 +320,12 @@ private:
 	static bool IsDebugTraceEnabled();
 	static bool ShouldBuildOrDrawDebugBlocks();
 	void BuildDebugBlocksIfNeeded();
+
+	#ifdef WITH_SLATEIM
+		void CreateSlateIMDebugWindow();
+		void DestroySlateIMDebugWindow();
+	#endif // #ifdef WITH_SLATEIM
+
 #endif  // UE_GAMEPLAY_CAMERAS_DEBUG
 
 private:
@@ -358,6 +375,11 @@ private:
 
 	/** The root debug drawing block. */
 	FRootCameraDebugBlock* RootDebugBlock = nullptr;
+
+	#ifdef WITH_SLATEIM
+		TUniquePtr<FGameplayCamerasSlateIMDebugWindow> SlateIMDebugWindow;
+	#endif // #ifdef WITH_SLATEIM
+
 #endif  // UE_GAMEPLAY_CAMERAS_DEBUG
 
 	friend class FRootCameraNodeEvaluator;

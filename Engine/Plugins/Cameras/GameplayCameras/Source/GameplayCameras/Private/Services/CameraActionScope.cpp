@@ -256,6 +256,11 @@ protected:
 	virtual void OnDebugDraw(const FCameraDebugBlockDrawParams& Params, FCameraDebugRenderer& Renderer) override;
 	virtual void OnSerialize(FArchive& Ar) override;
 
+#ifdef WITH_SLATEIM
+	virtual bool HasCustomDebugSlateIMDraw() const override { return true; }
+	virtual void OnDebugSlateIMDraw(const FCameraDebugDrawSlateIMParams& Params, const FCameraSlateIMAdapter& Adapter) override;
+#endif // #ifdef WITH_SLATEIM
+
 private:
 
 	FString ScopeCameraRigName;
@@ -275,6 +280,11 @@ protected:
 	// FCameraDebugBlock interface.
 	virtual void OnDebugDraw(const FCameraDebugBlockDrawParams& Params, FCameraDebugRenderer& Renderer) override;
 	virtual void OnSerialize(FArchive& Ar) override;
+
+#ifdef WITH_SLATEIM
+	virtual bool HasCustomDebugSlateIMDraw() const override { return true; }
+	virtual void OnDebugSlateIMDraw(const FCameraDebugDrawSlateIMParams& Params, const FCameraSlateIMAdapter& Adapter) override;
+#endif // #ifdef WITH_SLATEIM
 
 private:
 
@@ -314,6 +324,16 @@ void FCameraActionScopeDebugBlock::OnDebugDraw(const FCameraDebugBlockDrawParams
 	Renderer.AddText(TEXT("%d action(s) for {cam_notice}%s{cam_default}"), GetChildren().Num(), *ScopeCameraRigName);
 }
 
+#ifdef WITH_SLATEIM
+
+void FCameraActionScopeDebugBlock::OnDebugSlateIMDraw(const FCameraDebugDrawSlateIMParams& Params, const FCameraSlateIMAdapter& SlateIMAdapter)
+{
+	const FCameraDebugColors& Colors = FCameraDebugColors::Get();
+	SlateIMAdapter.RawTableRow(FString::Printf(TEXT("ActionScope: %d actions for %s"), GetChildren().Num(), *ScopeCameraRigName), TEXT(""), TEXT(""));
+}
+
+#endif // #ifdef WITH_SLATEIM
+
 void FCameraActionScopeDebugBlock::OnSerialize(FArchive& Ar)
 {
 	Ar << ScopeCameraRigName;
@@ -331,6 +351,16 @@ void FCameraActionDebugBlock::OnDebugDraw(const FCameraDebugBlockDrawParams& Par
 {
 	Renderer.AddText(TEXT("{cam_passive}[%s]{cam_default} "), *ActionClassName);
 }
+
+#ifdef WITH_SLATEIM
+
+void FCameraActionDebugBlock::OnDebugSlateIMDraw(const FCameraDebugDrawSlateIMParams& Params, const FCameraSlateIMAdapter& SlateIMAdapter)
+{
+	const FCameraDebugColors& Colors = FCameraDebugColors::Get();
+	SlateIMAdapter.TableRow(TEXT("ActionClassName"), ActionClassName);
+}
+
+#endif // #ifdef WITH_SLATEIM
 
 void FCameraActionDebugBlock::OnSerialize(FArchive& Ar)
 {

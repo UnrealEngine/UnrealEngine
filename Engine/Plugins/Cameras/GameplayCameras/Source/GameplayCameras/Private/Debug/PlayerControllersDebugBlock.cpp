@@ -15,6 +15,12 @@
 namespace UE::Cameras
 {
 
+bool GGameplayCamerasPlayerPOVDebugEnable = true;
+static FAutoConsoleVariableRef CVarGameplayCamerasPlayerPOVDebugEnable(
+	TEXT("GameplayCameras.Debug.PlayerPOVDebugEnable"),
+	GGameplayCamerasPlayerPOVDebugEnable,
+	TEXT("(Default: true. Enables debugging of player cached POV."));
+
 UE_DEFINE_CAMERA_DEBUG_BLOCK(FPlayerControllersDebugBlock)
 
 FPlayerControllersDebugBlock::FPlayerControllersDebugBlock()
@@ -49,7 +55,11 @@ void FPlayerControllersDebugBlock::Initialize(UWorld* World)
 		}
 
 		AActor* ActiveViewTarget = CameraManager->GetViewTarget();
-		const FMinimalViewInfo& ViewTargetPOV = CameraManager->GetCameraCacheView();
+
+		FMinimalViewInfo DefaultViewInfo;
+		PlayerController->GetPlayerViewPoint(DefaultViewInfo.Location, DefaultViewInfo.Rotation);
+
+		const FMinimalViewInfo& ViewTargetPOV = GGameplayCamerasPlayerPOVDebugEnable ? CameraManager->GetCameraCacheView() : DefaultViewInfo;
 
 		FPlayerControllerDebugInfo PlayerControllerInfo;
 		PlayerControllerInfo.PlayerControllerName = *GetNameSafe(PlayerController);
@@ -140,6 +150,62 @@ void FPlayerControllersDebugBlock::OnDebugDraw(const FCameraDebugBlockDrawParams
 	}
 	Renderer.RemoveIndent();
 }
+
+#ifdef WITH_SLATEIM
+
+void FPlayerControllersDebugBlock::OnDebugSlateIMDraw(const FCameraDebugDrawSlateIMParams& Params, const FCameraSlateIMAdapter& SlateIMAdapter)
+{
+	const FCameraDebugColors& Colors = FCameraDebugColors::Get();
+	SlateIMAdapter.TitleRow(TEXT("Player Controllers"));
+
+	if (SlateIMAdapter.BeginTableRowChildren())
+	{
+		SlateIMAdapter.TableRow(TEXT("Active Local Player Controllers"), PlayerControllers.Num());
+
+		for (FPlayerControllerDebugInfo& PlayerController : PlayerControllers)
+		{
+			const FIntPoint ViewportSize = PlayerController.ViewportSize;
+			const double AspectRatio = (ViewportSize.Y != 0 ? (double)ViewportSize.X / (double)ViewportSize.Y : 0.f);
+
+			SlateIMAdapter.TableRow(TEXT("Local Player"), PlayerController.LocalPlayerName, Colors.Notice);
+			SlateIMAdapter.TableRow(TEXT("Camera Manager"), PlayerController.CameraManagerName, Colors.Notice);
+			SlateIMAdapter.RawTableRow(TEXT("Viewport"), TEXT(""), FString::Printf(TEXT("%d x %d (aspect ratio %.3f"), ViewportSize.X, ViewportSize.Y, AspectRatio), Colors.Notice);
+
+			if (PlayerController.bHasDefaultAspectRatioAxisConstraint)
+			{
+				SlateIMAdapter.TableRow(TEXT("DefaultAspectRatioAxisConstraint"), PlayerController.DefaultAspectRatioAxisConstraint, Colors.Notice);
+			}
+			else
+			{
+				SlateIMAdapter.RawTableRow(TEXT("DefaultAspectRatioAxisConstraint"), TEXT(""), TEXT("<no local player>"));
+			}
+
+			SlateIMAdapter.RawTableRow(TEXT("View Target"), TEXT("object"), PlayerController.ViewTargetName, Colors.Notice);
+
+			if (SlateIMAdapter.BeginTableRowChildren())
+			{
+				SlateIMAdapter.TableRow(TEXT("Location"), PlayerController.ViewTargetLocation);
+				SlateIMAdapter.TableRow(TEXT("Rotation"), PlayerController.ViewTargetRotation);
+				SlateIMAdapter.TableRow(TEXT("FOV"), PlayerController.ViewTargetFOV);
+				SlateIMAdapter.TableRow(TEXT("AspectRatio"), PlayerController.ViewTargetAspectRatio);
+				SlateIMAdapter.TableRow(TEXT("ConstrainAspectRatio"), PlayerController.bViewTargetConstrainAspectRatio);
+
+				if (PlayerController.bViewTargetOverrideAspectRatioAxisConstraint)
+				{
+					SlateIMAdapter.TableRow(TEXT("AspectRatioAxisConstraint"), PlayerController.ViewTargetAspectRatioAxisConstraint);
+				}
+				else
+				{
+					SlateIMAdapter.RawTableRow(TEXT("AspectRatioAxisConstraint"), TEXT(""), TEXT("<no override>"));
+				}
+			}
+			SlateIMAdapter.EndTableRowChildren();
+		}
+	}
+	SlateIMAdapter.EndTableRowChildren();
+}
+
+#endif // #ifdef WITH_SLATEIM
 
 void FPlayerControllersDebugBlock::OnSerialize(FArchive& Ar)
 {

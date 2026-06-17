@@ -49,6 +49,7 @@ UE_DEFINE_CAMERA_NODE_EVALUATOR(FBlendStackRootCameraNodeEvaluator)
 UE_DECLARE_CAMERA_DEBUG_BLOCK_START(GAMEPLAYCAMERAS_API, FBlendStackRootCameraDebugBlock)
 	UE_DECLARE_CAMERA_DEBUG_BLOCK_FIELD(FString, CameraRigAssetName)
 	UE_DECLARE_CAMERA_DEBUG_BLOCK_FIELD(TArray<FString>, BlendedParameterOverridesEntries)
+	UE_DECLARE_CAMERA_DEBUG_BLOCK_CUSTOM_SLATEIM_SUPPORT()
 UE_DECLARE_CAMERA_DEBUG_BLOCK_END()
 
 UE_DEFINE_CAMERA_DEBUG_BLOCK_WITH_FIELDS(FBlendStackRootCameraDebugBlock)
@@ -427,6 +428,51 @@ void FBlendStackRootCameraDebugBlock::OnDebugDraw(const FCameraDebugBlockDrawPar
 
 	Renderer.SkipAllBlocks();
 }
+
+#ifdef WITH_SLATEIM
+
+void FBlendStackRootCameraDebugBlock::OnDebugSlateIMDraw(const FCameraDebugDrawSlateIMParams& Params, const FCameraSlateIMAdapter& Adapter)
+{
+	const FCameraDebugColors& Colors = FCameraDebugColors::Get();
+	Adapter.TitleRow(TEXT("Blend"));
+
+	TArrayView<FCameraDebugBlock*> ChildrenView(GetChildren());
+	if (Adapter.BeginTableRowChildren())
+	{
+		if (ChildrenView.IsValidIndex(0))
+		{
+			ChildrenView[0]->DebugSlateIMDraw(Params, Adapter);
+		}
+
+		if (!BlendedParameterOverridesEntries.IsEmpty())
+		{
+			Adapter.RawTableRow(FString::Printf(TEXT("%d Merged Camera Rigs"), BlendedParameterOverridesEntries.Num()), TEXT(""), TEXT(""), Colors.Passive);
+			if (Adapter.BeginTableRowChildren())
+			{
+				if (ChildrenView.IsValidIndex(1))
+				{
+					int32 ChildIndex = 0;
+					for (FCameraDebugBlock* ParameterOverridesDebugBlock : ChildrenView[1]->GetChildren())
+					{
+						const FString& ParameterOverridesCameraRigName = BlendedParameterOverridesEntries[ChildIndex++];
+						ParameterOverridesDebugBlock->DebugSlateIMDraw(Params, Adapter);
+					}
+				}				
+			}
+			Adapter.EndTableRowChildren();
+		}
+		
+		Adapter.RawTableRow(FString::Printf(TEXT("Running %s"), *CameraRigAssetName), TEXT(""), TEXT(""), Colors.Passive);
+		if (ChildrenView.IsValidIndex(2))
+		{
+			ChildrenView[2]->DebugSlateIMDraw(Params, Adapter);
+		}		
+	}
+	Adapter.EndTableRowChildren();
+}
+
+#endif // #ifdef WITH_SLATEIM
+
 
 #endif  // UE_GAMEPLAY_CAMERAS_DEBUG
 

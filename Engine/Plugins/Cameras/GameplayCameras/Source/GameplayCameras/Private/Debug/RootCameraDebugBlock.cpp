@@ -21,6 +21,14 @@
 #include "HAL/IConsoleManager.h"
 #include "String/ParseTokens.h"
 
+#ifdef WITH_SLATEIM
+#include "Engine/Engine.h"
+#include "SlateIM.h"
+#include "Styling/AppStyle.h"
+#include "Styling/SlateStyle.h"
+#include "Styling/StyleColors.h"
+#endif
+
 #if UE_GAMEPLAY_CAMERAS_DEBUG
 
 namespace UE::Cameras
@@ -194,6 +202,74 @@ bool FRootCameraDebugBlock::ShouldDebugDraw(FCameraSystemDebugID InDebugID, bool
 		|| (WantedDebugID.IsAuto() && (bIsDefaultCameraSystem || NumCameraSystems == 1));
 	return bDoDebugDraw;
 }
+
+#ifdef WITH_SLATEIM
+
+void FRootCameraDebugBlock::RootSlateIMDraw(const FCameraDebugDrawSlateIMParams DrawParams, FCameraSlateIMAdapter SlateIMAdapter)
+{
+	if (GGameplayCamerasDebugEnable)
+	{
+		SlateIM::Maximize();
+
+		// Overall Border (solid background)
+		SlateIM::BeginBorder(FAppStyle::GetBrush("ToolPanel.GroupBorder"), Orient_Vertical, /*bAbsorbMouse = */ false);
+		{
+			SlateIM::Maximize();
+
+			// Debug blocks
+			SlateIM::BeginVerticalStack();
+			{
+				SlateIM::AutoSize();
+				SlateIM::HAlign(HAlign_Left);
+				SlateIM::VAlign(VAlign_Top);
+
+				SlateIM::Text(TEXT("Debug Blocks:"));
+
+				SlateIM::MinWidth(700.0f);
+				SlateIM::Fill();
+				SlateIM::VAlign(VAlign_Fill);
+				SlateIM::HAlign(HAlign_Fill);
+
+				const FTableRowStyle* TableRowStyle = &FAppStyle::Get().GetWidgetStyle<FTableRowStyle>("TableView.AlternatingRow");
+				SlateIM::BeginTable(nullptr, TableRowStyle);
+				{
+					SlateIM::AutoSize();
+					SlateIM::BeginTableHeader();
+					{
+						SlateIM::InitialTableColumnWidth(240.f);
+						SlateIM::AddTableColumn(TEXT("Name"), TEXT("Name"));
+
+						SlateIM::InitialTableColumnWidth(200.f);
+						SlateIM::AddTableColumn(TEXT("Type"), TEXT("Type"));
+
+						SlateIM::AddTableColumn(TEXT("Value"), TEXT("Value"));
+					}
+					SlateIM::EndTableHeader();
+
+					SlateIM::Maximize();
+					FCameraDebugBlock::DebugSlateIMDraw(DrawParams, SlateIMAdapter);
+				}
+				SlateIM::EndTable();
+			}
+			SlateIM::EndVerticalStack();
+		}
+		SlateIM::EndBorder();
+	}
+}
+
+void FRootCameraDebugBlock::OnDebugSlateIMDraw(const FCameraDebugDrawSlateIMParams& Params, const FCameraSlateIMAdapter& SlateIMAdapter)
+{
+	const FCameraDebugColors& Colors = FCameraDebugColors::Get();
+	SlateIMAdapter.TitleRow(TEXT("Root"));
+
+	if (SlateIM::BeginTableRowChildren())
+	{
+		DebugSlateIMDrawChildren(Params, SlateIMAdapter);
+	}
+	SlateIM::EndTableRowChildren();
+}
+
+#endif // #ifdef WITH_SLATEIM
 
 }  // namespace UE::Cameras
 

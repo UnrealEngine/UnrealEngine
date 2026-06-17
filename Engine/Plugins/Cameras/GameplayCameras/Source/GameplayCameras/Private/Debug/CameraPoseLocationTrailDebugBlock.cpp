@@ -29,6 +29,16 @@ void FCameraPoseLocationTrailDebugBlock::OnDebugDraw(const FCameraDebugBlockDraw
 	}
 }
 
+#ifdef WITH_SLATEIM
+
+void FCameraPoseLocationTrailDebugBlock::OnDebugSlateIMDraw(const FCameraDebugDrawSlateIMParams& Params, const FCameraSlateIMAdapter& SlateIMAdapter)
+{
+	SlateIMAdapter.TitleRow(TEXT("PoseLocationTrail"));
+}
+
+#endif // #ifdef WITH_SLATEIM
+
+
 void FCameraPoseLocationTrailDebugBlock::DrawCameraPoseLocationTrail(FCameraDebugRenderer& Renderer) const
 {
 	const FLinearColor TrailColor(FColorList::LightBlue);

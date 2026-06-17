@@ -278,6 +278,11 @@ protected:
 	virtual void OnDebugDraw(const FCameraDebugBlockDrawParams& Params, FCameraDebugRenderer& Renderer) override;
 	virtual void OnSerialize(FArchive& Ar) override;
 
+#ifdef WITH_SLATEIM
+	virtual bool HasCustomDebugSlateIMDraw() const override { return true; }
+	virtual void OnDebugSlateIMDraw(const FCameraDebugDrawSlateIMParams& Params, const FCameraSlateIMAdapter& Adapter) override;
+#endif // #ifdef WITH_SLATEIM
+
 private:
 
 	int32 NumEntries;
@@ -292,6 +297,11 @@ class FBlendStackCameraDebugBlock : public FCameraDebugBlock
 protected:
 
 	virtual void OnSerialize(FArchive& Ar) override;
+
+#ifdef WITH_SLATEIM
+	virtual bool HasCustomDebugSlateIMDraw() const override { return true; }
+	virtual void OnDebugSlateIMDraw(const FCameraDebugDrawSlateIMParams& Params, const FCameraSlateIMAdapter& Adapter) override;
+#endif // #ifdef WITH_SLATEIM
 
 private:
 

@@ -62,6 +62,32 @@ void FCameraRigJointsDebugBlock::OnDebugDraw(const FCameraDebugBlockDrawParams& 
 	Renderer.RemoveIndent();
 }
 
+#ifdef WITH_SLATEIM
+
+void FCameraRigJointsDebugBlock::OnDebugSlateIMDraw(const FCameraDebugDrawSlateIMParams& Params, const FCameraSlateIMAdapter& SlateIMAdapter)
+{
+	const FCameraDebugColors& Colors = FCameraDebugColors::Get();
+	SlateIMAdapter.RawTableRow(TEXT("Camera Rig Joints"), TEXT(""), TEXT(""), Colors.Title);
+
+	if (Entries.Num() > 0)
+	{
+		if (SlateIMAdapter.BeginTableRowChildren())
+		{
+			for (const FEntry& Entry : Entries)
+			{
+				SlateIMAdapter.TableRow(TEXT("Location"), Entry.Location, Colors.Notice);
+				SlateIMAdapter.TableRow(TEXT("Rotation"), Entry.Rotation, Colors.Notice);
+				SlateIMAdapter.TableRow(TEXT("VariableName"), Entry.VariableName, Colors.Notice);
+				SlateIMAdapter.TableRow(TEXT("VariableID"), Entry.VariableID.GetValue(), Colors.Notice);
+			}
+		}
+		SlateIMAdapter.EndTableRowChildren();
+	}	
+}
+
+#endif // #ifdef WITH_SLATEIM
+
+
 void FCameraRigJointsDebugBlock::OnSerialize(FArchive& Ar)
 {
 	Ar << Entries;

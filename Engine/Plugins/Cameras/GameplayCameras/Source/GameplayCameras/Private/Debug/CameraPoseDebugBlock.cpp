@@ -123,6 +123,39 @@ void FCameraPoseDebugBlock::OnDebugDraw(const FCameraDebugBlockDrawParams& Param
 	}
 }
 
+#ifdef WITH_SLATEIM
+
+void FCameraPoseDebugBlock::OnDebugSlateIMDraw(const FCameraDebugDrawSlateIMParams& Params, const FCameraSlateIMAdapter& SlateIMAdapter)
+{
+	const FCameraDebugColors& Colors = FCameraDebugColors::Get();
+	SlateIMAdapter.TitleRow(TEXT("Camera Pose"));
+
+	const FColor ChangedColor = Colors.Default;
+	const FColor UnchangedColor = Colors.Passive;
+
+	if (SlateIMAdapter.BeginTableRowChildren())
+	{
+		const FCameraPoseFlags& ChangedFlags = CameraPose.GetChangedFlags();
+
+#define UE_CAMERA_POSE_FOR_PROPERTY(PropType, PropName)\
+		{\
+			const FColor& PropColor = ChangedFlags.PropName ? ChangedColor : UnchangedColor;\
+			SlateIMAdapter.TableRow(TEXT(#PropName), CameraPose.Get##PropName(), PropColor);\
+		}
+		UE_CAMERA_POSE_FOR_ALL_PROPERTIES()
+#undef UE_CAMERA_POSE_FOR_PROPERTY
+
+		SlateIMAdapter.TableRow(TEXT("Effective FOV"), CameraPose.GetEffectiveFieldOfView());
+		SlateIMAdapter.TableRow(TEXT("Effective Aspect Ratio"), CameraPose.GetSensorAspectRatio());
+
+		DebugSlateIMDrawChildren(Params, SlateIMAdapter);
+	}
+	SlateIMAdapter.EndTableRowChildren();
+}
+
+#endif
+
+
 void FCameraPoseDebugBlock::OnSerialize(FArchive& Ar)
 {
 	FCameraPose::SerializeWithFlags(Ar, CameraPose);

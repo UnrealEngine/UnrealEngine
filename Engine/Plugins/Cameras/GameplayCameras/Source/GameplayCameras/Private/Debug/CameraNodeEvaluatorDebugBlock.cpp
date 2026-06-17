@@ -45,6 +45,29 @@ void FCameraNodeEvaluatorDebugBlock::OnDebugDraw(const FCameraDebugBlockDrawPara
 	}
 }
 
+#ifdef WITH_SLATEIM
+
+void FCameraNodeEvaluatorDebugBlock::OnDebugSlateIMDraw(const FCameraDebugDrawSlateIMParams& Params, const FCameraSlateIMAdapter& SlateIMAdapter)
+{
+	const FCameraDebugColors& Colors = FCameraDebugColors::Get();
+
+	SlateIMAdapter.RawTableRow(NodeClassName, TEXT(""), TEXT(""), Colors.Passive);
+
+	TArrayView<FCameraDebugBlock*> ChildrenView(GetChildren());
+	TArrayView<FCameraDebugBlock*> AttachmentView(GetAttachments());
+
+	if (ChildrenView.Num() > 0 || AttachmentView.Num() > 0)
+	{
+		if (SlateIMAdapter.BeginTableRowChildren())
+		{
+			DebugSlateIMDrawChildren(Params, SlateIMAdapter);
+		}
+		SlateIMAdapter.EndTableRowChildren();
+	}
+}
+
+#endif
+
 void FCameraNodeEvaluatorDebugBlock::OnSerialize(FArchive& Ar)
 {
 	Ar << NodeClassName;

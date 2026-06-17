@@ -103,6 +103,43 @@ void FCameraDirectorTreeDebugBlock::OnDebugDraw(const FCameraDebugBlockDrawParam
 	Renderer.SkipAllBlocks();
 }
 
+#ifdef WITH_SLATEIM
+void FCameraDirectorTreeDebugBlock::OnDebugSlateIMDraw(const FCameraDebugDrawSlateIMParams& Params, const FCameraSlateIMAdapter& Adapter)
+{
+	const FCameraDebugColors& Colors = FCameraDebugColors::Get();
+
+	Adapter.RawTableRow(TEXT("Camera Director Tree"), TEXT(""), TEXT(""), Colors.Passive);
+	if (Adapter.BeginTableRowChildren())
+	{
+		TArrayView<FCameraDebugBlock*> ChildrenView(GetChildren());
+		const int32 NumInactiveDirectors = ChildrenView.Num() - 1;
+
+		for (int32 Index = 0; Index < ChildrenView.Num(); ++Index)
+		{
+			const FString CameraIndexString = FString::Printf(TEXT("%d"), Index + 1);
+			
+			const bool bIsActiveDirector = (Index == NumInactiveDirectors);
+			if (bIsActiveDirector)
+			{
+				Adapter.RawTableRow(TEXT("Active Director"), TEXT(""), CameraIndexString, Colors.Notice);
+			}			
+			else
+			{
+				Adapter.RawTableRow(TEXT("Inactive Director"), TEXT(""), CameraIndexString, Colors.Default);
+			}
+
+			FCameraDebugBlock* Child = ChildrenView[Index];
+			if (Adapter.BeginTableRowChildren())
+			{
+				Child->DebugSlateIMDraw(Params, Adapter);
+			}
+			Adapter.EndTableRowChildren();
+		}
+	}
+	Adapter.EndTableRowChildren();
+}
+#endif // #ifdef WITH_SLATEIM
+
 }  // namespace UE::Cameras
 
 #endif  // UE_GAMEPLAY_CAMERAS_DEBUG

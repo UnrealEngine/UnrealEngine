@@ -33,5 +33,19 @@ public class GameplayCameras : ModuleRules
 					"UnrealEd"
 				});
 		}
+
+		if (Target.Configuration != UnrealTargetConfiguration.Shipping)
+		{
+			PublicDefinitions.Add("WITH_SLATEIM");
+			PrivateDependencyModuleNames.AddRange
+			(
+				new string[]
+				{
+					"Slate",
+					"SlateCore",
+					"SlateIM"
+				}
+			);
+		}
 	}
 }

@@ -52,6 +52,21 @@ void FCategoryTitleDebugBlock::OnSerialize(FArchive& Ar)
 	Ar << bSkipChildrenBlocksIfInactive;
 }
 
+#ifdef WITH_SLATEIM
+
+void FCategoryTitleDebugBlock::OnDebugSlateIMDraw(const FCameraDebugDrawSlateIMParams& Params, const FCameraSlateIMAdapter& SlateIMAdapter)
+{
+	SlateIMAdapter.TitleRow(Title);
+
+	if (SlateIMAdapter.BeginTableRowChildren())
+	{
+		DebugSlateIMDrawChildren(Params, SlateIMAdapter);
+	}
+	SlateIMAdapter.EndTableRowChildren();
+}
+
+#endif
+
 }  // namespace UE::Cameras
 
 #endif  // UE_GAMEPLAY_CAMERAS_DEBUG

@@ -24,6 +24,15 @@ void FViewfinderDebugBlock::OnDebugDraw(const FCameraDebugBlockDrawParams& Param
 	}
 }
 
+#ifdef WITH_SLATEIM
+
+void FViewfinderDebugBlock::OnDebugSlateIMDraw(const FCameraDebugDrawSlateIMParams& Params, const FCameraSlateIMAdapter& SlateIMAdapter)
+{
+	SlateIMAdapter.TitleRow(TEXT("Viewfinder"));
+}
+
+#endif // #ifdef WITH_SLATEIM
+
 }  // namespace UE::Cameras
 
 #endif  // UE_GAMEPLAY_CAMERAS_DEBUG

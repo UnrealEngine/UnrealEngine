@@ -49,6 +49,13 @@ public:
 	/** Initiate the debug drawing. */
 	GAMEPLAYCAMERAS_API void RootDebugDraw(const FRootCameraDebugDrawParams& Params, FCameraDebugRenderer& Renderer);
 
+	#ifdef WITH_SLATEIM
+
+		/** Initiate SlateIM debug drawing */
+		GAMEPLAYCAMERAS_API void RootSlateIMDraw(const FCameraDebugDrawSlateIMParams RootSlateIMParams, FCameraSlateIMAdapter SlateIMAdapter);
+
+	#endif
+
 	/** Gets the debug ID of the camera system that generated this debug info. */
 	const FCameraSystemDebugID& GetDebugID() const { return DebugID; }
 
@@ -61,6 +68,11 @@ protected:
 
 	// FCameraDebugBlock interface.
 	virtual void OnSerialize(FArchive& Ar) override;
+
+#ifdef WITH_SLATEIM
+	virtual bool HasCustomDebugSlateIMDraw() const override { return true; }
+	virtual void OnDebugSlateIMDraw(const FCameraDebugDrawSlateIMParams& Params, const FCameraSlateIMAdapter& Adapter) override;
+#endif // #ifdef WITH_SLATEIM
 
 private:
 

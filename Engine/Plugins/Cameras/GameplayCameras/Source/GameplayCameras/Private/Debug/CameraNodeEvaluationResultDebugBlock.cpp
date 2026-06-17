@@ -157,6 +157,41 @@ void FCameraNodeEvaluationResultDebugBlock::OnDebugDraw(const FCameraDebugBlockD
 	Renderer.SkipAllBlocks();
 }
 
+#ifdef WITH_SLATEIM
+
+void FCameraNodeEvaluationResultDebugBlock::OnDebugSlateIMDraw(const FCameraDebugDrawSlateIMParams& Params, const FCameraSlateIMAdapter& SlateIMAdapter)
+{
+	const FCameraDebugColors& Colors = FCameraDebugColors::Get();
+	SlateIMAdapter.TitleRow(TEXT("Evaluation Result"));
+
+	if (SlateIMAdapter.BeginTableRowChildren())
+	{
+		if (bIsValid)
+		{
+			SlateIMAdapter.TableRow(TEXT("Valid"), true, Colors.Good);
+		}
+		else
+		{
+			SlateIMAdapter.TableRow(TEXT("Valid"), true, Colors.Error);
+		}
+
+		if (bIsCameraCut)
+		{
+			SlateIMAdapter.TableRow(TEXT("IsCameraCut"), true, Colors.Warning);
+		}
+
+		// Manually draw children directly under this node to reduce noise
+		TArrayView<FCameraDebugBlock*> ChildrenView(GetChildren());
+		for (FCameraDebugBlock* Child : ChildrenView)
+		{
+			Child->DebugSlateIMDraw(Params, SlateIMAdapter);
+		}
+	}
+	SlateIMAdapter.EndTableRowChildren();
+}
+
+#endif // #ifdef WITH_SLATEIM
+
 void FCameraNodeEvaluationResultDebugBlock::OnSerialize(FArchive& Ar)
 {
 	Ar << bIsCameraCut;

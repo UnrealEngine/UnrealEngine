@@ -141,6 +141,70 @@ void FVariableTableDebugBlock::OnDebugDraw(const FCameraDebugBlockDrawParams& Pa
 	}
 }
 
+#ifdef WITH_SLATEIM
+
+void FVariableTableDebugBlock::OnDebugSlateIMDraw(const FCameraDebugDrawSlateIMParams& Params, const FCameraSlateIMAdapter& SlateIMAdapter)
+{
+	const FCameraDebugColors& Colors = FCameraDebugColors::Get();
+	SlateIMAdapter.TitleRow(TEXT("Variable Table"));
+
+	if (Entries.Num() > 0)
+	{
+		if (SlateIMAdapter.BeginTableRowChildren())
+		{
+			for (const FEntryDebugInfo& Entry : Entries)
+			{
+				const FColor EntryColor = Entry.bWritten ? Colors.Passive : Colors.Warning;
+
+#if WITH_EDITORONLY_DATA
+
+				if (!Entry.Name.IsEmpty())
+				{
+					SlateIMAdapter.VariableTableRow(Entry.Name, TEXT(""), Entry.bWritten ? Entry.Value : FStringView{ TEXT("Uninitialized") }, EntryColor);
+				}
+				else
+				{
+					SlateIMAdapter.VariableTableRow(TEXT("<No Name Data>"), TEXT(""), Entry.bWritten ? Entry.Value : FStringView{ TEXT("Uninitialized") }, EntryColor);
+				}
+#else
+				SlateIMAdapter.VariableTableRow({ TEXT("<No Name Data>") }, TEXT(""), Entry.bWritten ? Entry.Value : FStringView{ TEXT("Uninitialized") }, EntryColor);
+#endif
+
+				if (SlateIMAdapter.BeginTableRowChildren())
+				{
+					if (Params.bShowVariableIDs)
+					{
+						SlateIMAdapter.TableRow(TEXT("VariableID"), Entry.ID, Colors.Passive);
+					}
+
+					if (Entry.bWrittenThisFrame)
+					{
+						SlateIMAdapter.TableRow(TEXT("WrittenThisFrame"), Entry.bWrittenThisFrame, Colors.Passive);
+					}
+
+					if (Entry.bIsInput)
+					{
+						SlateIMAdapter.TableRow(TEXT("IsInput"), Entry.bIsInput, Colors.Notice);
+					}
+
+					if (Entry.bIsPrivate)
+					{
+						SlateIMAdapter.TableRow(TEXT("IsPrivate"), Entry.bIsInput, Colors.Notice2);
+					}
+
+					DebugSlateIMDrawChildren(Params, SlateIMAdapter);
+				}
+				SlateIMAdapter.EndTableRowChildren();
+
+			}
+		}
+		SlateIMAdapter.EndTableRowChildren();
+	}
+
+}
+
+#endif
+
 void FVariableTableDebugBlock::OnSerialize(FArchive& Ar)
 {
 	Ar << Entries;

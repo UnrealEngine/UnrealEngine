@@ -126,6 +126,33 @@ void FCameraDirectorDebugBlock::OnDebugDraw(const FCameraDebugBlockDrawParams& P
 	}
 }
 
+#ifdef WITH_SLATEIM
+void FCameraDirectorDebugBlock::OnDebugSlateIMDraw(const FCameraDebugDrawSlateIMParams& Params, const FCameraSlateIMAdapter& Adapter)
+{
+	const FCameraDebugColors& Colors = FCameraDebugColors::Get();
+
+	Adapter.RawTableRow(TEXT("Camera Director"), TEXT(""), TEXT(""), Colors.Passive);
+	if (Adapter.BeginTableRowChildren())
+	{
+		if (bIsValid)
+		{
+			Adapter.RawTableRow(TEXT("Context"), TEXT("class"), ContextClassName.ToString(), Colors.Passive);
+			Adapter.RawTableRow(TEXT("Owner"), TEXT("class"), OwnerClassName.ToString(), Colors.Passive);
+			Adapter.RawTableRow(TEXT("OwnerName"), TEXT("string"), OwnerName, Colors.Passive);
+			Adapter.RawTableRow(TEXT("Camera Asset"), TEXT("cameraasset"), CameraAssetName, Colors.Passive);
+		}
+		else
+		{
+			Adapter.RawTableRow(TEXT("Context Invalid"), TEXT(""), TEXT(""), Colors.Error);
+		}
+
+		DebugSlateIMDrawChildren(Params, Adapter);
+	}
+	Adapter.EndTableRowChildren();
+	
+}
+#endif // #ifdef WITH_SLATEIM
+
 void FCameraDirectorDebugBlock::OnSerialize(FArchive& Ar)
 {
 	Ar << ContextClassName;

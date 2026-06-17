@@ -12,6 +12,7 @@
 #include "Debug/CameraDebugBlock.h"
 #include "Debug/CameraDebugBlockBuilder.h"
 #include "Debug/CameraDebugRenderer.h"
+#include "Debug/CameraDebugSlateIM.h"
 #include "Debug/CameraSystemTrace.h"
 #include "Debug/RootCameraDebugBlock.h"
 #include "GameplayCamerasSettings.h"
@@ -215,6 +216,18 @@ TSharedPtr<FCameraEvaluationService> FCameraSystemEvaluator::FindEvaluationServi
 void FCameraSystemEvaluator::Update(const FCameraSystemEvaluationParams& Params)
 {
 	UpdateImpl(Params.DeltaTime, ECameraNodeEvaluationType::Standard);
+
+	// Automatically destroy SlateIM debug window if debugging is disabled
+	#if UE_GAMEPLAY_CAMERAS_DEBUG
+	#ifdef WITH_SLATEIM
+
+		if (!GGameplayCamerasDebugEnable)
+		{
+			DestroySlateIMDebugWindow();
+		}
+
+	#endif // #ifdef WITH_SLATEIM
+	#endif // #if UE_GAMEPLAY_CAMERAS_DEBUG
 }
 
 void FCameraSystemEvaluator::UpdateImpl(float DeltaTime, ECameraNodeEvaluationType EvaluationType)
@@ -599,7 +612,56 @@ void FCameraSystemEvaluator::DebugUpdate(const FCameraSystemDebugUpdateParams& P
 	RootParams.bForceDraw = Params.bForceDraw;
 	FCameraDebugRenderer Renderer(OwnerWorld, Params.CanvasObject, Params.bIsDebugCameraEnabled);
 	RootDebugBlock->RootDebugDraw(RootParams, Renderer);
+
+#ifdef WITH_SLATEIM
+	CreateSlateIMDebugWindow();
+#endif
 }
+
+#ifdef WITH_SLATEIM
+void FCameraSystemEvaluator::DebugDrawSlateIM()
+{
+	if (!ShouldBuildOrDrawDebugBlocks() || !RootDebugBlock)
+	{
+		return;
+	}
+
+	UObject* Owner = WeakOwner.Get();
+	if (Owner)
+	{
+		FCameraDebugDrawSlateIMParams RootSlateIMParams;
+		RootSlateIMParams.bShowVariableIDs = true;
+
+		FCameraSlateIMAdapter SlateIMAdapter;
+		RootDebugBlock->RootSlateIMDraw(RootSlateIMParams, SlateIMAdapter);
+	}
+}
+
+void FCameraSystemEvaluator::CreateSlateIMDebugWindow()
+{
+	if (SlateIMDebugWindow)
+	{
+		return;
+	}
+
+	UObject* Owner = WeakOwner.Get();
+	if (Owner)
+	{
+		const FString OwnerName = Owner->GetName();
+		const FString Title = FString::Printf(TEXT("GameplayCameras Debug: Owner = %s"), *OwnerName);
+		const FString Command = FString::Printf(TEXT("GameplayCameras.DebugWindow.%s"), *OwnerName);
+
+		SlateIMDebugWindow = MakeUnique<FGameplayCamerasSlateIMDebugWindow>(*this, Title, Command);
+		SlateIMDebugWindow->EnableWidget();
+	}
+}
+
+void FCameraSystemEvaluator::DestroySlateIMDebugWindow()
+{
+	SlateIMDebugWindow.Reset();
+}
+
+#endif // #ifdef WITH_SLATEIM
 
 #endif  // UE_GAMEPLAY_CAMERAS_DEBUG
 

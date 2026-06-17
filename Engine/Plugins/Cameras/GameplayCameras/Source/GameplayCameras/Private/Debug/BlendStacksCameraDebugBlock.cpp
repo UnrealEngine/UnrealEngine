@@ -77,6 +77,44 @@ void FBlendStacksCameraDebugBlock::OnDebugDraw(const FCameraDebugBlockDrawParams
 	Renderer.SkipAllBlocks();
 }
 
+#ifdef WITH_SLATEIM
+
+void FBlendStacksCameraDebugBlock::OnDebugSlateIMDraw(const FCameraDebugDrawSlateIMParams& Params, const FCameraSlateIMAdapter& SlateIMAdapter)
+{
+	const FCameraDebugColors& Colors = FCameraDebugColors::Get();
+	SlateIMAdapter.TitleRow(TEXT("BlendStacks"));
+
+	if (SlateIMAdapter.BeginTableRowChildren())
+	{
+		TArrayView<FCameraDebugBlock*> BlendStackBlocks(GetChildren());
+		const int32 MaxNum = FMath::Max(BlendStackBlocks.Num(), BlendStackNames.Num());
+
+		for (int32 Index = 0; Index < MaxNum; ++Index)
+		{
+			const FString CurrentName = BlendStackNames.IsValidIndex(Index) ? BlendStackNames[Index] : TEXT("<unnamed blend stack>");
+						SlateIMAdapter.RawTableRow(CurrentName, TEXT(""), TEXT(""));
+
+			if (SlateIMAdapter.BeginTableRowChildren())
+			{
+				if (BlendStackBlocks.IsValidIndex(Index))
+				{
+					FCameraDebugBlock* BlendStackBlock = BlendStackBlocks[Index];
+					BlendStackBlock->DebugSlateIMDraw(Params, SlateIMAdapter);
+				}
+				else
+				{
+					SlateIMAdapter.RawTableRow(TEXT("<missing blend stack>"), TEXT(""), TEXT(""), Colors.Error);
+				}
+			}
+			SlateIMAdapter.EndTableRowChildren();
+		}
+	}
+	SlateIMAdapter.EndTableRowChildren();
+}
+
+#endif // #ifdef WITH_SLATEIM
+
+
 void FBlendStacksCameraDebugBlock::OnSerialize(FArchive& Ar)
 {
 	Ar << BlendStackNames;

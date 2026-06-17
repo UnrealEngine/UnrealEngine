@@ -34,6 +34,18 @@ void FCameraEvaluationServiceDebugBlock::OnSerialize(FArchive& Ar)
 	Ar << ServiceClassName;
 }
 
+
+#ifdef WITH_SLATEIM
+
+void FCameraEvaluationServiceDebugBlock::OnDebugSlateIMDraw(const FCameraDebugDrawSlateIMParams& Params, const FCameraSlateIMAdapter& SlateIMAdapter)
+{
+	const FCameraDebugColors& Colors = FCameraDebugColors::Get();
+	SlateIMAdapter.RawTableRow(ServiceClassName, TEXT(""), TEXT(""), Colors.Passive);
+}
+
+#endif // #ifdef WITH_SLATEIM
+
+
 }  // namespace UE::Cameras
 
 #endif  // UE_GAMEPLAY_CAMERAS_DEBUG
