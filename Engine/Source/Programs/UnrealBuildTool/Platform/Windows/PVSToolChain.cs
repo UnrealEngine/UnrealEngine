@@ -768,19 +768,9 @@ namespace UnrealBuildTool
 
 			// Write the PVS studio config file
 			StringBuilder configFileContents = new();
-			HashSet<DirectoryReference> systemExcludedPaths = [
-				.. compileEnvironment.SystemIncludePaths,
-				.. compileEnvironment.SharedSystemIncludePaths
-			];
-			if (Platform.IsInGroup(UnrealPlatformGroup.Microsoft))
+			foreach (DirectoryReference includePath in Target.WindowsPlatform.Environment!.IncludePaths)
 			{
-				systemExcludedPaths.Add(Target.WindowsPlatform.Environment!.ToolChainDir);
-				systemExcludedPaths.Add(Target.WindowsPlatform.Environment!.CompilerDir);
-				systemExcludedPaths.Add(Target.WindowsPlatform.Environment!.WindowsSdkDir);
-			}
-			foreach (DirectoryReference includePath in systemExcludedPaths.Order())
-			{
-				configFileContents.AppendFormat("exclude-path={0}\n", NormalizeCommandLinePath(includePath, compileEnvironment.RootPaths));
+				configFileContents.AppendFormat("exclude-path={0}\n", includePath.FullName);
 			}
 			if (ApplicationSettings != null && ApplicationSettings.PathMasks != null)
 			{
@@ -867,13 +857,9 @@ namespace UnrealBuildTool
 
 			if (AnalyzerVersion.CompareTo(_analysisPathsSkipVersion) >= 0)
 			{
-				foreach (DirectoryReference includePath in systemExcludedPaths.Order())
-				{
-					configFileContents.Append($"analysis-paths=skip={NormalizeCommandLinePath(includePath, compileEnvironment.RootPaths)}\n");
-				}
 				if (Target.bStaticAnalyzerProjectOnly)
 				{
-					configFileContents.Append($"analysis-paths=skip={NormalizeCommandLinePath(Unreal.EngineDirectory, compileEnvironment.RootPaths)}\n");
+					configFileContents.Append($"analysis-paths=skip={Unreal.EngineSourceDirectory}\n");
 				}
 				if (!Target.bStaticAnalyzerIncludeGenerated)
 				{
@@ -900,10 +886,10 @@ namespace UnrealBuildTool
 
 			List<string> arguments =
 			[
-				$"--source-file \"{NormalizeCommandLinePath(sourceFileItem, compileEnvironment.RootPaths)}\"",
-				$"--output-file \"{NormalizeCommandLinePath(outputFileItem, compileEnvironment.RootPaths)}\"",
-				$"--cfg \"{NormalizeCommandLinePath(configFileItem, compileEnvironment.RootPaths)}\"",
-				$"--i-file=\"{NormalizeCommandLinePath(preprocessedFileItem, compileEnvironment.RootPaths)}\"",
+				$"--source-file \"{sourceFileItem.AbsolutePath}\"",
+				$"--output-file \"{outputFileItem.AbsolutePath}\"",
+				$"--cfg \"{configFileItem.AbsolutePath}\"",
+				$"--i-file=\"{preprocessedFileItem.AbsolutePath}\"",
 				$"--analysis-mode {(uint)Settings.ModeFlags}",
 				$"--lic-name \"{ApplicationSettings?.UserName}\" --lic-key \"{ApplicationSettings?.SerialNumber}\"",
 			];
@@ -918,7 +904,7 @@ namespace UnrealBuildTool
 				{
 					foreach (FileReference configPath in DirectoryReference.EnumerateFiles(globalPVSConfigsDir, "*.pvsconfig", SearchOption.TopDirectoryOnly))
 					{
-						arguments.Add($"--rules-config=\"{NormalizeCommandLinePath(configPath, compileEnvironment.RootPaths)}\"");
+						arguments.Add($"--rules-config=\"{configPath.FullName}\"");
 						analyzeAction.PrerequisiteItems.Add(FileItem.GetItemByFileReference(configPath));
 					}
 				}
@@ -934,12 +920,10 @@ namespace UnrealBuildTool
 					fullPVSConfigPath = Path.Combine(projectDir, fullPVSConfigPath);
 				}
 
-				FileItem fullPVSConfigFileItem = FileItem.GetItemByFileReference(new(fullPVSConfigPath));
-
-				if (FileReference.Exists(fullPVSConfigFileItem.Location))
+				if (Path.Exists(fullPVSConfigPath))
 				{
-					arguments.Add($"--rules-config=\"{NormalizeCommandLinePath(fullPVSConfigFileItem, compileEnvironment.RootPaths)}\"");
-					analyzeAction.PrerequisiteItems.Add(fullPVSConfigFileItem);
+					arguments.Add($"--rules-config=\"{fullPVSConfigPath}\"");
+					analyzeAction.PrerequisiteItems.Add(FileItem.GetItemByPath(fullPVSConfigPath));
 				}
 			}
 
