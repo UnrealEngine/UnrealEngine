@@ -2809,6 +2809,68 @@ void UEngine::TickDeferredCommands()
 	DeferredCommands.RemoveAt(0, DeferredCommandsCount);
 }
 
+void UEngine::ScheduleDelayedCommand(float DelaySeconds, const FString& Command)
+{
+	UE_LOG(LogInit, Log, TEXT("Scheduled delayed command (%.2fs): %s"),
+		DelaySeconds, *Command);
+
+	const FString CommandCopy = Command;
+	const float Delay = DelaySeconds;
+	FTSTicker::GetCoreTicker().AddTicker(
+		TEXT("DelayCmd"),
+		Delay,
+		[CommandCopy, Delay](float /*DeltaTime*/)
+		{
+			UE_LOG(LogInit, Log, TEXT("Firing delayed exec command (%.2fs): %s"),
+				Delay, *CommandCopy);
+			if (GEngine)
+			{
+				GEngine->DeferredCommands.Add(CommandCopy);
+			}
+			return false;
+		});
+}
+
+#if !(UE_BUILD_SHIPPING) || ENABLE_PGO_PROFILE
+static void HandleDelayConsoleCommand(const TArray<FString>& Args)
+{
+	// Usage: delay <seconds> <command...>
+	// Usable with -execcmds: fort instance -execcmds="delay 30 exit".
+	if (Args.Num() < 2)
+	{
+		UE_LOG(LogConsoleResponse, Warning,
+			TEXT("delay: expected '<seconds> <command...>', got %d arg(s)"),
+			Args.Num());
+		return;
+	}
+
+	if (!Args[0].IsNumeric())
+	{
+		UE_LOG(LogConsoleResponse, Warning,
+			TEXT("delay: first arg '%s' is not numeric"), *Args[0]);
+		return;
+	}
+
+	const float DelaySeconds = FCString::Atof(*Args[0]);
+	const FString Command = FString::Join(MakeArrayView(Args).RightChop(1), TEXT(" "));
+	if (Command.IsEmpty())
+	{
+		UE_LOG(LogConsoleResponse, Warning, TEXT("delay: empty command"));
+		return;
+	}
+
+	if (GEngine)
+	{
+		GEngine->ScheduleDelayedCommand(DelaySeconds, Command);
+	}
+}
+
+static FAutoConsoleCommand GDelayConsoleCmd(
+	TEXT("delay"),
+	TEXT("Run a console command after N seconds. Usage: delay <seconds> <command...>"),
+	FConsoleCommandWithArgsDelegate::CreateStatic(&HandleDelayConsoleCommand));
+#endif // !(UE_BUILD_SHIPPING) || ENABLE_PGO_PROFILE
+
 void PumpABTest()
 {
 #if ENABLE_ABTEST

@@ -2579,6 +2579,12 @@ public:
 	/** Executes the deferred commands */
 	ENGINE_API void TickDeferredCommands();
 
+	/**
+	 * Schedules a console command to be queued into DeferredCommands after DelaySeconds, via the core ticker.
+	 * Backs the 'delay' console command; reachable from boot via -execcmds="delay N COMMAND".
+	 */
+	ENGINE_API void ScheduleDelayedCommand(float DelaySeconds, const FString& Command);
+
 	/** Get tick rate limiter. */
 	ENGINE_API virtual float GetMaxTickRate(float DeltaTime, bool bAllowFrameRateSmoothing = true) const;
 
