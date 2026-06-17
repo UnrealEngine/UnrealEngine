@@ -256,9 +256,10 @@ namespace verse
 		{
 			return;
 		}
-		if (!RigidBodies.Contains(InRigidBody))
+		bool bWasInSet = false;
+		RigidBodies.Add(InRigidBody, &bWasInSet);
+		if (!bWasInSet)
 		{
-			RigidBodies.Add(InRigidBody);
 			if (InRigidBody->GetBodyInstance().bSimulatePhysics)
 			{
 				DynamicRigidBodies.Add(InRigidBody);
@@ -273,16 +274,15 @@ namespace verse
 		{
 			return;
 		}
-		if (RigidBodies.Contains(InRigidBody))
+		if (RigidBodies.Remove(InRigidBody))
 		{
-			RigidBodies.Remove(InRigidBody);
 			if (InRigidBody->GetBodyInstance().bSimulatePhysics)
 			{
 				DynamicRigidBodies.Remove(InRigidBody);
 			}
 			else
 			{
-				checkf(DynamicRigidBodies.Find(InRigidBody) == INDEX_NONE
+				checkf(!DynamicRigidBodies.Contains(InRigidBody)
 					, TEXT("RigidBody is no longer dynamic and wasn't remove from list which indicates"
 					" an unhandled code path when making a body dynamic or not at runtime."));
 			}

@@ -114,8 +114,8 @@ namespace verse
 		void OnCollision(const Chaos::FCollisionEventData& CollisionEventData);
 
 		TObjectPtr<UWorld> World;
-		TArray<FVerseRigidBodySharedPtr> RigidBodies;
-		TArray<FVerseRigidBodySharedPtr> DynamicRigidBodies;
+		TSet<FVerseRigidBodySharedPtr> RigidBodies;
+		TSet<FVerseRigidBodySharedPtr> DynamicRigidBodies;
 		FDelegateHandle PostPhysicsTickHandle;
 
 		ICollisionQueryActorConvertor* QueryConvertor;
