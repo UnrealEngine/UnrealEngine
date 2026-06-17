@@ -18,5 +18,10 @@ namespace EpicGames.IoStore
 		/// Returns if the cooked index actually set or is it default?
 		/// </summary>
 		public bool IsSet => this != None;
+
+		/// <summary>
+		/// Returns the additional file extension to use for the given cooked index
+		/// </summary>
+		public string Extension => IsSet ? Value.ToString("D3") : "";
 	}
 } 
