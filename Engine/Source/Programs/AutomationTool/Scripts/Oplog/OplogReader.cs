@@ -6,9 +6,12 @@ using EpicGames.Core;
 using EpicGames.Serialization;
 using Microsoft.Extensions.Logging;
 using System;
+using System.Buffers;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Net.Http;
+using System.Threading;
+using System.Threading.Channels;
 using System.Threading.Tasks;
 using UnrealBuildTool;
 using static AutomationScripts.Oplog.OplogChunkAssigner;
@@ -154,8 +157,61 @@ namespace AutomationScripts.Oplog
 		{
 			var results = new ConcurrentBag<OplogEntry>();
 
+			string baseOplogUrl = GetBaseOplogURL();
 			CbObject oplogObject = new CbField(oplogData).AsObject();
-			Parallel.ForEach(oplogObject["entries"].AsArray(), entryField =>
+
+			CbArray entriesArray = oplogObject["entries"].AsArray();
+			var entryList = new List<CbField>(entriesArray.Count);
+			foreach (CbField entryField in entriesArray)
+			{
+				entryList.Add(entryField);
+			}
+
+			// The Zen server is the throughput bottleneck here, profiling showed
+			// request latency climbs roughly linearly with in-flight concurrency while throughput
+			// stays flat, so over-subscribing it is counterproductive (e.g. 512-way was ~2x
+			// slower than 32-way). ~32 concurrent downloads is the measured sweet spot.
+			const int DownloadConcurrency = 32;
+
+			ThreadPool.GetMinThreads(out int minWorker, out int minIo);
+			ThreadPool.SetMinThreads(Math.Max(minWorker, DownloadConcurrency), Math.Max(minIo, DownloadConcurrency));
+
+			var downloadChannel = Channel.CreateUnbounded<PackageOplogEntry>(
+				new UnboundedChannelOptions { SingleReader = false, SingleWriter = false });
+			ChannelReader<PackageOplogEntry> downloadReader = downloadChannel.Reader;
+			ChannelWriter<PackageOplogEntry> downloadWriter = downloadChannel.Writer;
+
+			// Start the async download consumers up front so they drain while parsing proceeds.
+			var consumers = new Task[DownloadConcurrency];
+			for (int i = 0; i < DownloadConcurrency; i++)
+			{
+				consumers[i] = Task.Run(async () =>
+				{
+					await foreach (PackageOplogEntry entry in downloadReader.ReadAllAsync())
+					{
+						// Read into a pooled buffer to keep GC pressure low across the ~1.75M
+						// small attachment responses; return it once ApplyCookArtifacts has
+						// copied out the runtime-dependency strings it needs.
+						(byte[] buffer, int length, bool pooled) = await OplogEntry.RentAttachmentBytesAsync(baseOplogUrl, entry.PendingCookArtifactsHash);
+						try
+						{
+							if (length > 0)
+							{
+								entry.ApplyCookArtifacts(new CbObject(new ReadOnlyMemory<byte>(buffer, 0, length)));
+							}
+						}
+						finally
+						{
+							if (pooled)
+							{
+								ArrayPool<byte>.Shared.Return(buffer);
+							}
+						}
+					}
+				});
+			}
+
+			Parallel.ForEach(entryList, entryField =>
 			{
 				string entryKey = entryField["key"].AsString();
 
@@ -168,9 +224,14 @@ namespace AutomationScripts.Oplog
 				if (storeEntry.HasValue())
 				{
 					var packageEntry = new PackageOplogEntry();
-					if (packageEntry.ParseData(entryField, GetBaseOplogURL()))
+					if (packageEntry.ParseData(entryField, baseOplogUrl))
 					{
 						results.Add(packageEntry);
+						if (packageEntry.HasPendingCookArtifacts)
+						{
+							// Queue the deferred attachment download; consumers fill it in.
+							downloadWriter.TryWrite(packageEntry);
+						}
 					}
 					else
 					{
@@ -185,7 +246,7 @@ namespace AutomationScripts.Oplog
 						Log.Logger.LogWarning($"Failed to create op for ({entryKey})");
 						return;
 					}
-					if (newEntry.ParseData(entryField, GetBaseOplogURL()))
+					if (newEntry.ParseData(entryField, baseOplogUrl))
 					{
 						results.Add(newEntry);
 					}
@@ -201,6 +262,10 @@ namespace AutomationScripts.Oplog
 					return;
 				}
 			});
+
+			// No more downloads will be queued; let the consumers finish draining.
+			downloadWriter.Complete();
+			Task.WhenAll(consumers).GetAwaiter().GetResult();
 
 			Log.Logger.LogInformation("Parsed {Count} package entries from oplog.", results.Count);
 			List<OplogEntry> returnResults = results.AsList();

@@ -5,10 +5,13 @@ using EpicGames.IoStore;
 using EpicGames.Serialization;
 using Microsoft.Extensions.Logging;
 using System;
+using System.Buffers;
 using System.Buffers.Binary;
 using System.Collections.Generic;
+using System.IO;
 using System.Net.Http;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using UnrealBuildTool;
 using static AutomationScripts.Oplog.OplogChunkAssigner;
@@ -64,6 +67,61 @@ namespace AutomationScripts.Oplog
 				returnObj = new CbObject(readTask.Result);
 			}
 			return returnObj;
+		}
+
+		/// <summary>
+		/// Async attachment download for the streaming pipeline: awaits the request/read so the
+		/// calling thread returns to the pool while the round-trip is in flight
+		/// The returned buffer is valid for <c>Length</c> bytes; when <c>Pooled</c> is
+		/// true the caller MUST return it to <see cref="ArrayPool{T}.Shared"/> once the parsed
+		/// data is no longer referenced.
+		/// </summary>
+		public static async Task<(byte[] Buffer, int Length, bool Pooled)> RentAttachmentBytesAsync(string BaseOplogURL, IoHash Hash, CancellationToken cancellationToken = default)
+		{
+			if (OplogReader.HttpClient is null)
+			{
+				Log.Logger.LogError("OplogReader HTTP Client was null. Create an OplogReader first");
+				return (Array.Empty<byte>(), 0, false);
+			}
+
+			using HttpRequestMessage request = new(HttpMethod.Get, $"{BaseOplogURL}/{Hash.ToUtf8String()}");
+			HttpResponseMessage response;
+			try
+			{
+				response = await OplogReader.HttpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+			}
+			catch (HttpRequestException ex)
+			{
+				throw new AutomationTool.AutomationException($"Failed to send op attachment request to Zen at {BaseOplogURL}: {ex.Message}");
+			}
+
+			using (response)
+			{
+				if (!response.IsSuccessStatusCode)
+				{
+					throw new AutomationTool.AutomationException(
+						$"Failed to read op from Zen at {BaseOplogURL} for attachment {Hash.ToUtf8String()}.\n" +
+						$"HTTP {response.StatusCode}.\n" +
+						"Ensure that cooking was successful.");
+				}
+
+				long? contentLength = response.Content.Headers.ContentLength;
+				using Stream stream = await response.Content.ReadAsStreamAsync(cancellationToken);
+
+				// Zen serves CAS payloads with a Content-Length, so we can size the buffer exactly
+				// and read straight into it with no reallocation. Fall back to a non-pooled read
+				// only when the length is unknown.
+				if (contentLength is > 0 and <= int.MaxValue)
+				{
+					int size = (int)contentLength.Value;
+					byte[] buffer = ArrayPool<byte>.Shared.Rent(size);
+					await stream.ReadExactlyAsync(buffer.AsMemory(0, size), cancellationToken);
+					return (buffer, size, true);
+				}
+
+				byte[] data = await response.Content.ReadAsByteArrayAsync(cancellationToken);
+				return (data, data.Length, false);
+			}
 		}
 
 
@@ -199,6 +257,12 @@ namespace AutomationScripts.Oplog
 		/// <summary> Runtime package dependencies taken from the cook.artifacts </summary>
 		public List<string> RuntimeDependencies { get; private set; } = new();
 
+		/// <summary> True if this entry has a cook.artifacts attachment whose download was deferred by ParseData. </summary>
+		public bool HasPendingCookArtifacts { get; private set; }
+
+		/// <summary> Attachment hash for the deferred cook.artifacts download. Valid only when HasPendingCookArtifacts. </summary>
+		public IoHash PendingCookArtifactsHash { get; private set; }
+
 		/// <summary>All files from the oplog packagedata array for this package (e.g. .uasset).</summary>
 		public IReadOnlyList<PackageFileInfo> PackageFiles { get; private set; } = [];
 
@@ -283,31 +347,17 @@ namespace AutomationScripts.Oplog
 			PackageId = id;
 			BulkDataPayloadMetaData = bulkDataPayloadMetaData;
 
-			// Runtime Deps
+			// Runtime Deps — the cook.artifacts payload is an attachment that must be fetched
+			// over HTTP. Rather than block this parse thread on that round-trip, record the
+			// attachment hash and let the caller (OplogReader.ParseEntries) stream the download
+			// asynchronously, then fill us in via ApplyCookArtifacts.
 			if (ReadRuntimeDependencies)
 			{
 				CbField cookArtifactsField = entryField["meta.cook.artifacts"];
 				if (cookArtifactsField.HasValue())
 				{
-					CbObject cookArtifacts = DownloadAttachment(BaseOplogURL, cookArtifactsField.AsAttachment());
-					if (cookArtifacts != CbObject.Empty)
-					{
-						RuntimeDependencies.Capacity = cookArtifacts["RuntimeDependencies"].AsArray().Count;
-						foreach (CbField pkg in cookArtifacts["RuntimeDependencies"].AsArray())
-						{
-							string pkgName = pkg.AsString();
-							if (!string.IsNullOrEmpty(pkgName))
-							{
-								RuntimeDependencies.Add(pkgName);
-							}
-						}
-						// IOStoreChunk ID can be resolved from the Key or obtained from the meta.cook.artifacts.
-						if (PackageId == 0 && cookArtifacts["IoStoreChunkId"].HasValue())
-						{
-							byte[] idBytes = cookArtifacts["IoStoreChunkId"].AsObjectId().ToByteArray();
-							PackageId = BinaryPrimitives.ReadUInt64LittleEndian(idBytes);
-						}
-					}
+					PendingCookArtifactsHash = cookArtifactsField.AsAttachment();
+					HasPendingCookArtifacts = true;
 				}
 			}
 
@@ -361,6 +411,37 @@ namespace AutomationScripts.Oplog
 			}
 
 			return true;
+		}
+
+		/// <summary>
+		/// Completes the deferred cook.artifacts parse using the downloaded attachment payload.
+		/// Counterpart to the deferral in <see cref="ParseData"/>; called by the streaming
+		/// download pipeline in OplogReader.ParseEntries. Safe no-op for an empty payload.
+		/// </summary>
+		public void ApplyCookArtifacts(CbObject cookArtifacts)
+		{
+			if (cookArtifacts == CbObject.Empty)
+			{
+				return;
+			}
+
+			CbArray runtimeDeps = cookArtifacts["RuntimeDependencies"].AsArray();
+			RuntimeDependencies.Capacity = runtimeDeps.Count;
+			foreach (CbField pkg in runtimeDeps)
+			{
+				string pkgName = pkg.AsString();
+				if (!string.IsNullOrEmpty(pkgName))
+				{
+					RuntimeDependencies.Add(pkgName);
+				}
+			}
+
+			// IOStoreChunk ID can be resolved from the Key or obtained from the meta.cook.artifacts.
+			if (PackageId == 0 && cookArtifacts["IoStoreChunkId"].HasValue())
+			{
+				byte[] idBytes = cookArtifacts["IoStoreChunkId"].AsObjectId().ToByteArray();
+				PackageId = BinaryPrimitives.ReadUInt64LittleEndian(idBytes);
+			}
 		}
 
 		static internal readonly Dictionary<string, OplogEntry> _keyToPackageOplogMeta = new Dictionary<string, OplogEntry>();
