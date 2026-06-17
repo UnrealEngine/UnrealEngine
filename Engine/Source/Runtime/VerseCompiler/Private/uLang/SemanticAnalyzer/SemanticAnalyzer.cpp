@@ -11463,6 +11463,27 @@ private:
                     bAllowDeprecated = bAllowDeprecated || OverridingDefinition->GetDeprecatedSource() != nullptr;
                 }
 
+                // When the source of the marker is not the leaf reference itself (i.e. the
+                // attribute lives on an enclosing container - module, class, struct, interface,
+                // or enum - and the leaf inherited it via propagation), append a "(via enclosing
+                // <kind> '<source>')" clause to the diagnostic so authors don't have to guess
+                // why an unmarked-looking member is being flagged. Returns an empty string when
+                // the source IS the leaf - the existing message format already conveys that.
+                auto MakePropagationClause = [](const CDefinition& Leaf, const CDefinition* Source) -> CUTF8String
+                {
+                    if (!Source || Source == &Leaf)
+                    {
+                        return CUTF8String{};
+                    }
+                    const CClass* SourceAsClass = Source->AsNullable<CClass>();
+                    const char* KindWord = SourceAsClass
+                        ? ClassKindAsCString(SourceAsClass->GetClassKind())
+                        : DefinitionKindAsCString(Source->GetKind());
+                    return CUTF8String(" (via enclosing %s '%s')",
+                        KindWord,
+                        GetQualifiedNameString(*Source).AsCString());
+                };
+
                 if (bIsDeprecated && !bAllowDeprecated)
                 {
                     // Read the attribute payload from the definition that actually carries @deprecated (the
@@ -11470,6 +11491,7 @@ private:
                     TOptional<CUTF8String> DeprecatedMessage = GetDeprecatedAttributeMessage(DeprecatedSource->GetAttributes());
                     TOptional<uint64_t> DiscontinuedAtFNVersion = GetDeprecatedAttributeDiscontinuedAtFNVersion(DeprecatedSource->GetAttributes(), *_Program);
                     const uint32_t UploadedAtFNVersion = _Context._Package->_UploadedAtFNVersion;
+                    const CUTF8String PropagationClause = MakePropagationClause(DefinitionAccessibilityRoot, DeprecatedSource);
                     // When DiscontinuedAtFNVersion is set and the project's pinned version is at or past
                     // the cutoff, escalate the deprecation warning to a hard compile error - which then
                     // naturally blocks publishing because no bytecode is produced. Below the cutoff (or
@@ -11484,32 +11506,39 @@ private:
                     if (bIsAtOrAboveCutoff)
                     {
                         DiagText = DeprecatedMessage.IsSet()
-                            ? CUTF8String("'%s' is discontinued at FN version %llu and cannot be used at or above that version: %s",
+                            ? CUTF8String("'%s'%s is discontinued at FN version %llu and cannot be used at or above that version: %s",
                                 GetQualifiedNameString(Definition).AsCString(),
+                                PropagationClause.AsCString(),
                                 static_cast<unsigned long long>(DiscontinuedAtFNVersion.GetValue()),
                                 DeprecatedMessage.GetValue().AsCString())
-                            : CUTF8String("'%s' is discontinued at FN version %llu and cannot be used at or above that version.",
+                            : CUTF8String("'%s'%s is discontinued at FN version %llu and cannot be used at or above that version.",
                                 GetQualifiedNameString(Definition).AsCString(),
+                                PropagationClause.AsCString(),
                                 static_cast<unsigned long long>(DiscontinuedAtFNVersion.GetValue()));
                     }
                     else if (DiscontinuedAtFNVersion.IsSet())
                     {
                         DiagText = DeprecatedMessage.IsSet()
-                            ? CUTF8String("'%s' is deprecated and will be discontinued at FN version %llu: %s",
+                            ? CUTF8String("'%s'%s is deprecated and will be discontinued at FN version %llu: %s",
                                 GetQualifiedNameString(Definition).AsCString(),
+                                PropagationClause.AsCString(),
                                 static_cast<unsigned long long>(DiscontinuedAtFNVersion.GetValue()),
                                 DeprecatedMessage.GetValue().AsCString())
-                            : CUTF8String("'%s' is deprecated and will be discontinued at FN version %llu.",
+                            : CUTF8String("'%s'%s is deprecated and will be discontinued at FN version %llu.",
                                 GetQualifiedNameString(Definition).AsCString(),
+                                PropagationClause.AsCString(),
                                 static_cast<unsigned long long>(DiscontinuedAtFNVersion.GetValue()));
                     }
                     else
                     {
                         DiagText = DeprecatedMessage.IsSet()
-                            ? CUTF8String("'%s' is deprecated: %s",
+                            ? CUTF8String("'%s'%s is deprecated: %s",
                                 GetQualifiedNameString(Definition).AsCString(),
+                                PropagationClause.AsCString(),
                                 DeprecatedMessage.GetValue().AsCString())
-                            : CUTF8String("'%s' is deprecated", GetQualifiedNameString(Definition).AsCString());
+                            : CUTF8String("'%s'%s is deprecated",
+                                GetQualifiedNameString(Definition).AsCString(),
+                                PropagationClause.AsCString());
                     }
                     AppendGlitch(VstNode, DiagCode, Move(DiagText));
                 }
@@ -11518,10 +11547,13 @@ private:
                 {
                     if (!bAllowExperimental)
                     {
+                        const CUTF8String PropagationClause = MakePropagationClause(DefinitionAccessibilityRoot, ExperimentalSource);
                         AppendGlitch(
                             VstNode,
                             EDiagnostic::WarnSemantic_UseOfExperimentalDefinition,
-                            CUTF8String("'%s' is experimental, and its use will prevent you from publishing your project.", GetQualifiedNameString(Definition).AsCString()));
+                            CUTF8String("'%s'%s is experimental, and its use will prevent you from publishing your project.",
+                                GetQualifiedNameString(Definition).AsCString(),
+                                PropagationClause.AsCString()));
                     }
 
                     // Track uses of experimental definitions in user packages.
