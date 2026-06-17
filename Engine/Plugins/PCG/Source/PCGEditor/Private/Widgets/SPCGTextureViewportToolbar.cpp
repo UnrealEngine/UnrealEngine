@@ -5,9 +5,13 @@
 #include "DataVisualizations/PCGVisualizationTexture2D.h"
 
 #include "EditorViewportClient.h"
+#include "RenderUtils.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/EnumClassFlags.h"
+#include "Styling/AppStyle.h"
 #include "Styling/SlateColor.h"
+#include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SComboBox.h"
 #include "Widgets/Input/SSpinBox.h"
 #include "Widgets/Layout/SBox.h"
@@ -37,6 +41,7 @@ void SPCGTextureViewportToolbar::Construct(const FArguments& InArgs)
 	ArraySize = FMath::Max(1, InArgs._ArraySize);
 	NumMips = FMath::Max(1, InArgs._NumMips);
 	Resolution = InArgs._Resolution;
+	Format = InArgs._Format;
 	TextureRHI = InArgs._TextureRHI;
 	WeakMaterial = InArgs._WeakMaterial;
 	ViewportClient = InArgs._ViewportClient;
@@ -52,6 +57,12 @@ void SPCGTextureViewportToolbar::Construct(const FArguments& InArgs)
 	if (GConfig && GConfig->GetBool(TEXT("PCGTextureViewport"), TEXT("bPointSampling"), bPersistedPoint, GEditorPerProjectIni))
 	{
 		CurrentFilter = bPersistedPoint ? EPCGTextureFilter::Point : EPCGTextureFilter::Bilinear;
+	}
+
+	bool bPersistedShowGrid = false;
+	if (GConfig && GConfig->GetBool(TEXT("PCGTextureViewport"), TEXT("bShowGrid"), bPersistedShowGrid, GEditorPerProjectIni))
+	{
+		bShowGrid = bPersistedShowGrid;
 	}
 
 	const bool bShowSlice = ArraySize > 1;
@@ -186,6 +197,7 @@ void SPCGTextureViewportToolbar::Construct(const FArguments& InArgs)
 	Box->AddSlot()
 	.AutoWidth()
 	.VAlign(VAlign_Center)
+	.Padding(FMargin(0.0f, 0.0f, 6.0f, 0.0f))
 	[
 		SNew(SBox)
 		.MinDesiredWidth(72.0f)
@@ -200,6 +212,50 @@ void SPCGTextureViewportToolbar::Construct(const FArguments& InArgs)
 				SNew(STextBlock)
 				.Text(this, &SPCGTextureViewportToolbar::GetCurrentFilterText)
 			]
+		]
+	];
+
+	// RGBA channel toggles, grouped tightly. Channels absent from the format render greyed-out.
+
+	Box->AddSlot()
+	.AutoWidth()
+	.VAlign(VAlign_Center)
+	[
+		SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot().AutoWidth().Padding(1.0f, 0.0f)
+		[
+			MakeChannelButton(EPixelFormatChannelFlags::R, LOCTEXT("ChannelR", "R"))
+		]
+		+ SHorizontalBox::Slot().AutoWidth().Padding(1.0f, 0.0f)
+		[
+			MakeChannelButton(EPixelFormatChannelFlags::G, LOCTEXT("ChannelG", "G"))
+		]
+		+ SHorizontalBox::Slot().AutoWidth().Padding(1.0f, 0.0f)
+		[
+			MakeChannelButton(EPixelFormatChannelFlags::B, LOCTEXT("ChannelB", "B"))
+		]
+		+ SHorizontalBox::Slot().AutoWidth().Padding(1.0f, 0.0f)
+		[
+			MakeChannelButton(EPixelFormatChannelFlags::A, LOCTEXT("ChannelA", "A"))
+		]
+	];
+
+	// Texel grid overlay toggle. The grid is drawn in the debug material in UV space, so it stays aligned under any zoom/pan.
+	const FText GridTooltip = LOCTEXT("GridTooltip", "Overlay a grid on the displayed mip's texel boundaries. Lines fade out automatically when texels shrink below a pixel.");
+
+	Box->AddSlot()
+	.AutoWidth()
+	.VAlign(VAlign_Center)
+	.Padding(FMargin(12.0f, 0.0f, 0.0f, 0.0f))
+	[
+		SNew(SCheckBox)
+		.IsChecked(bShowGrid ? ECheckBoxState::Checked : ECheckBoxState::Unchecked)
+		.ToolTipText(GridTooltip)
+		.OnCheckStateChanged(this, &SPCGTextureViewportToolbar::OnShowGridChanged)
+		[
+			SNew(STextBlock)
+			.Text(LOCTEXT("GridLabel", "Grid"))
+			.ToolTipText(GridTooltip)
 		]
 	];
 
@@ -290,10 +346,132 @@ void SPCGTextureViewportToolbar::ApplySettings()
 
 	Material->SetTextureParameterValue(FName(TEXT("DebugTexture")), NewWrapper);
 
+	ApplyGridParameters();
+	ApplyChannelMask();
+
 	if (ViewportClient)
 	{
 		ViewportClient->Invalidate();
 	}
+}
+
+void SPCGTextureViewportToolbar::OnShowGridChanged(ECheckBoxState NewState)
+{
+	const bool bNewShowGrid = (NewState == ECheckBoxState::Checked);
+
+	if (bNewShowGrid == bShowGrid)
+	{
+		return;
+	}
+
+	bShowGrid = bNewShowGrid;
+
+	// Persist as a sticky viewport preference so it carries across sessions.
+	if (GConfig)
+	{
+		GConfig->SetBool(TEXT("PCGTextureViewport"), TEXT("bShowGrid"), bShowGrid, GEditorPerProjectIni);
+	}
+
+	// Toggling the grid only flips a material parameter, so there's no need to rebuild the wrapper texture.
+	ApplyGridParameters();
+
+	if (ViewportClient)
+	{
+		ViewportClient->Invalidate();
+	}
+}
+
+void SPCGTextureViewportToolbar::ApplyGridParameters()
+{
+	UMaterialInstanceDynamic* Material = WeakMaterial.Get();
+	if (!Material)
+	{
+		return;
+	}
+
+	// The grid is drawn in UV space, so the material needs the texel dimensions of the currently displayed mip.
+	const FIntPoint MipResolution(FMath::Max(1, Resolution.X >> CurrentMip), FMath::Max(1, Resolution.Y >> CurrentMip));
+
+	Material->SetScalarParameterValue(FName(TEXT("ShowGrid")), bShowGrid ? 1.0f : 0.0f);
+	Material->SetVectorParameterValue(FName(TEXT("GridResolution")), FLinearColor(MipResolution.X, MipResolution.Y, 0.0f, 0.0f));
+}
+
+TSharedRef<SWidget> SPCGTextureViewportToolbar::MakeChannelButton(EPixelFormatChannelFlags Channel, const FText& Label)
+{
+	// Reuse the Texture Editor's channel button style so the colored toggle look matches what users expect.
+	return SNew(SCheckBox)
+		.Style(FAppStyle::Get(), "TextureEditor.ChannelButtonStyle")
+		.BorderBackgroundColor(this, &SPCGTextureViewportToolbar::GetChannelButtonBackgroundColor, Channel)
+		.ForegroundColor(this, &SPCGTextureViewportToolbar::GetChannelButtonForegroundColor, Channel)
+		.IsChecked(this, &SPCGTextureViewportToolbar::GetChannelCheckState, Channel)
+		.IsEnabled(this, &SPCGTextureViewportToolbar::IsChannelButtonEnabled, Channel)
+		.OnCheckStateChanged(this, &SPCGTextureViewportToolbar::OnChannelButtonToggled, Channel)
+		[
+			SNew(STextBlock)
+			.Font(FAppStyle::Get().GetFontStyle("TextureEditor.ChannelButtonFont"))
+			.Text(Label)
+		];
+}
+
+void SPCGTextureViewportToolbar::OnChannelButtonToggled(ECheckBoxState NewState, EPixelFormatChannelFlags Channel)
+{
+	const bool bChecked = (NewState == ECheckBoxState::Checked);
+	ActiveChannels = bChecked ? (ActiveChannels | Channel) : (ActiveChannels & ~Channel);
+
+	// Toggling a channel only changes a material parameter, so there's no need to rebuild the wrapper texture.
+	ApplyChannelMask();
+
+	if (ViewportClient)
+	{
+		ViewportClient->Invalidate();
+	}
+}
+
+ECheckBoxState SPCGTextureViewportToolbar::GetChannelCheckState(EPixelFormatChannelFlags Channel) const
+{
+	return EnumHasAnyFlags(ActiveChannels, Channel) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+}
+
+bool SPCGTextureViewportToolbar::IsChannelButtonEnabled(EPixelFormatChannelFlags Channel) const
+{
+	return EnumHasAnyFlags(GetPixelFormatValidChannels(Format), Channel);
+}
+
+FSlateColor SPCGTextureViewportToolbar::GetChannelButtonBackgroundColor(EPixelFormatChannelFlags Channel) const
+{
+	const bool bActive = EnumHasAnyFlags(ActiveChannels, Channel);
+	switch (Channel)
+	{
+	case EPixelFormatChannelFlags::R: return bActive ? FLinearColor::Red : FLinearColor::White;
+	case EPixelFormatChannelFlags::G: return bActive ? FLinearColor::Green : FLinearColor::White;
+	case EPixelFormatChannelFlags::B: return bActive ? FLinearColor::Blue : FLinearColor::White;
+	default:                          return FLinearColor::White;
+	}
+}
+
+FSlateColor SPCGTextureViewportToolbar::GetChannelButtonForegroundColor(EPixelFormatChannelFlags Channel) const
+{
+	const FSlateColor DefaultForeground = FAppStyle::Get().GetSlateColor("Colors.Foreground");
+	return EnumHasAnyFlags(ActiveChannels, Channel) ? FSlateColor(FLinearColor::Black) : DefaultForeground;
+}
+
+void SPCGTextureViewportToolbar::ApplyChannelMask()
+{
+	UMaterialInstanceDynamic* Material = WeakMaterial.Get();
+	if (!Material)
+	{
+		return;
+	}
+
+	// Channels the format doesn't provide are forced off so they never contribute (e.g. isolating alpha on an RGB-only format).
+	const EPixelFormatChannelFlags VisibleChannels = ActiveChannels & GetPixelFormatValidChannels(Format);
+	const FLinearColor Mask(
+		EnumHasAnyFlags(VisibleChannels, EPixelFormatChannelFlags::R) ? 1.0f : 0.0f,
+		EnumHasAnyFlags(VisibleChannels, EPixelFormatChannelFlags::G) ? 1.0f : 0.0f,
+		EnumHasAnyFlags(VisibleChannels, EPixelFormatChannelFlags::B) ? 1.0f : 0.0f,
+		EnumHasAnyFlags(VisibleChannels, EPixelFormatChannelFlags::A) ? 1.0f : 0.0f);
+
+	Material->SetVectorParameterValue(FName(TEXT("ChannelMask")), Mask);
 }
 
 #undef LOCTEXT_NAMESPACE

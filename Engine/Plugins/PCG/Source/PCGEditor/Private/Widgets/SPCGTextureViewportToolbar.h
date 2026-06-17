@@ -46,15 +46,31 @@ private:
 	void OnSliceValueChanged(int32 NewSlice);
 	void OnMipValueChanged(int32 NewMip);
 	void OnFilterSelectionChanged(TSharedPtr<EPCGTextureFilter> NewFilter, ESelectInfo::Type SelectInfo);
+	void OnShowGridChanged(ECheckBoxState NewState);
 	TSharedRef<SWidget> MakeFilterOptionWidget(TSharedPtr<EPCGTextureFilter> InFilter) const;
 	FText GetCurrentFilterText() const;
+
+	/** Builds an RGBA channel toggle button. */
+	TSharedRef<SWidget> MakeChannelButton(EPixelFormatChannelFlags Channel, const FText& Label);
+	void OnChannelButtonToggled(ECheckBoxState NewState, EPixelFormatChannelFlags Channel);
+	ECheckBoxState GetChannelCheckState(EPixelFormatChannelFlags Channel) const;
+	bool IsChannelButtonEnabled(EPixelFormatChannelFlags Channel) const;
+	FSlateColor GetChannelButtonBackgroundColor(EPixelFormatChannelFlags Channel) const;
+	FSlateColor GetChannelButtonForegroundColor(EPixelFormatChannelFlags Channel) const;
 
 	/** Rebuilds the wrapper texture for the current selection and binds it to the debug material. */
 	void ApplySettings();
 
+	/** Pushes the texel-grid overlay parameters (ShowGrid, GridResolution) to the debug material for the current mip. */
+	void ApplyGridParameters();
+
+	/** Pushes the RGBA channel mask to the debug material, forcing off any channel the format doesn't provide. */
+	void ApplyChannelMask();
+
 	int32 ArraySize = 1;
 	int32 NumMips = 1;
 	FIntPoint Resolution = FIntPoint::ZeroValue;
+	EPixelFormat Format = PF_Unknown;
 	FTextureRHIRef TextureRHI = nullptr;
 	TWeakObjectPtr<UMaterialInstanceDynamic> WeakMaterial;
 	FEditorViewportClient* ViewportClient = nullptr;
@@ -62,6 +78,12 @@ private:
 	int32 CurrentSlice = 0;
 	int32 CurrentMip = 0;
 	EPCGTextureFilter CurrentFilter = EPCGTextureFilter::Bilinear;
+
+	/** When true, the debug material overlays a UV-space texel grid sized to the displayed mip. */
+	bool bShowGrid = false;
+
+	/** Channels currently displayed. A channel the format lacks is forced off regardless of this. */
+	EPixelFormatChannelFlags ActiveChannels = EPixelFormatChannelFlags::RGBA;
 
 	/** Backing options for the filter combo box; must outlive the combo. */
 	TArray<TSharedPtr<EPCGTextureFilter>> FilterOptions;
