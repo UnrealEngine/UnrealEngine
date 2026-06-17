@@ -13,6 +13,7 @@ public class GameplayCaptureInterfaces : ModuleRules
 			{
 				"Core",
 				"CoreUObject",
+				"Engine",
 			}
 		);
 	}
