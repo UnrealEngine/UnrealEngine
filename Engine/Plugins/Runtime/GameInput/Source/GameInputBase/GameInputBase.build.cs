@@ -51,6 +51,7 @@ namespace UnrealBuildTool.Rules
 					// AudioExtensions is always a public dep because UGameInputHapticEndpointSettings (UCLASS)
 					// must not be inside preprocessor blocks per UHT requirements.
 					"AudioExtensions",
+					"GameInputUtilities",
 				}
 			);
 			
@@ -63,14 +64,7 @@ namespace UnrealBuildTool.Rules
 			
 			// Give platforms extensions a chance to add any required dependencies that may be necessary to compile game input
 			if (HasGameInputSupport)
-			{
-				// GameInputUtilities owns GameInputBaseIncludes.h and lives under ThirdParty/Microsoft, so it is only
-				// referenceable on Microsoft platforms. Our headers only include the shim when GAME_INPUT_SUPPORT is set
-				// (i.e. HasGameInputSupport), so only take the dependency in that same case. Adding it unconditionally
-				// makes non-Microsoft targets (e.g. the Mac/Linux editor, which builds this as a stub via
-				// GameInputBaseEditor) reference a Microsoft-folder module, which UBT rejects.
-				PublicDependencyModuleNames.Add("GameInputUtilities");
-
+			{				
 				if (bSupportsNuGetLibrary)
 				{
 					PublicDependencyModuleNames.Add("GameInputLibrary");

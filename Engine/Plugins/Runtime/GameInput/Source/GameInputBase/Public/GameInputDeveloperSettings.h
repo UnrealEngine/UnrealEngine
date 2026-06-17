@@ -4,9 +4,7 @@
 
 #include "Engine/DeveloperSettings.h"
 #include "Engine/PlatformSettings.h"
-#if GAME_INPUT_SUPPORT
 #include "GameInputBaseIncludes.h"
-#endif
 
 #include "GameInputDeveloperSettings.generated.h"
 

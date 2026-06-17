@@ -4,9 +4,7 @@
 
 #include "IInputDevice.h"
 #include "Misc/CoreMiscDefines.h"	// For FInputDeviceId/FPlatformUserId
-#if GAME_INPUT_SUPPORT
 #include "GameInputBaseIncludes.h"
-#endif
 #include "GameInputDeviceContainer.h"
 
 /**
