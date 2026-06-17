@@ -6,8 +6,21 @@
 
 #if ENABLE_COLLISION_ANALYZER
 
+#include "Features/IModularFeatures.h"
+#include "Modules/ModuleManager.h"
+
 bool bSkipCapture = false;
 bool GCollisionAnalyzerIsRecording = false;
+
+const FName ICollisionAnalyzer::FeatureName(TEXT("CollisionAnalyzer"));
+
+ICollisionAnalyzer* GetCollisionAnalyzer()
+{
+	// Ensure the CollisionAnalyzer module is loaded so it has registered its modular feature.
+	static const FName ModuleName(TEXT("CollisionAnalyzer"));
+	FModuleManager::Get().LoadModule(ModuleName);
+	return &IModularFeatures::Get().GetModularFeature<ICollisionAnalyzer>(ICollisionAnalyzer::FeatureName);
+}
 
 void CaptureOverlap(const UWorld* World, const FPhysicsGeometryCollection& PGeom, const FTransform& InGeomTransform, ECAQueryMode::Type QueryMode, ECollisionChannel TraceChannel,
 	const FCollisionQueryParams& Params, const FCollisionResponseParams& ResponseParams, const FCollisionObjectQueryParams& ObjectParams, TArray<FOverlapResult>& Results,
@@ -37,7 +50,7 @@ void CaptureOverlap(const UWorld* World, const FPhysicsGeometryCollection& PGeom
 	TArray<FHitResult> TouchAllResults;
 	// TODO: Fill in 'all results' for overlaps
 
-	FCollisionAnalyzerModule::Get()->CaptureQuery(InGeomTransform.GetTranslation(), FVector(0, 0, 0), UseRot, ECAQueryType::GeomOverlap, QueryShape, QueryMode, Dims, TraceChannel, Params, ResponseParams, ObjectParams, HitResults, TouchAllResults, CPUTime);
+	GetCollisionAnalyzer()->CaptureQuery(InGeomTransform.GetTranslation(), FVector(0, 0, 0), UseRot, ECAQueryType::GeomOverlap, QueryShape, QueryMode, Dims, TraceChannel, Params, ResponseParams, ObjectParams, HitResults, TouchAllResults, CPUTime);
 }
 
 void CaptureOverlap(const UWorld* World, const FCollisionShape& PGeom, const FTransform& InGeomTransform, ECAQueryMode::Type QueryMode, ECollisionChannel TraceChannel,
@@ -68,7 +81,7 @@ void CaptureOverlap(const UWorld* World, const FCollisionShape& PGeom, const FTr
 	TArray<FHitResult> TouchAllResults;
 	// TODO: Fill in 'all results' for overlaps
 
-	FCollisionAnalyzerModule::Get()->CaptureQuery(InGeomTransform.GetTranslation(), FVector(0, 0, 0), UseRot, ECAQueryType::GeomOverlap, QueryShape, QueryMode, Dims, TraceChannel, Params, ResponseParams, ObjectParams, HitResults, TouchAllResults, CPUTime);
+	GetCollisionAnalyzer()->CaptureQuery(InGeomTransform.GetTranslation(), FVector(0, 0, 0), UseRot, ECAQueryType::GeomOverlap, QueryShape, QueryMode, Dims, TraceChannel, Params, ResponseParams, ObjectParams, HitResults, TouchAllResults, CPUTime);
 }
 
 #endif // ENABLE_COLLISION_ANALYZER

@@ -323,8 +323,10 @@ public class Engine : ModuleRules
 				}
 			);
 
-			PrivateDependencyModuleNames.Add("CollisionAnalyzer");
-			CircularlyReferencedDependentModules.Add("CollisionAnalyzer");
+			// CollisionAnalyzer's ICollisionAnalyzer interface now lives in Engine; the module is reached
+			// via GetCollisionAnalyzer() (by-name load + modular feature), so it is dynamically loaded
+			// rather than linked to avoid a circular module reference (CollisionAnalyzer depends on Engine).
+			DynamicallyLoadedModuleNames.Add("CollisionAnalyzer");
 
 			// LogVisualizer is only loaded by name (see VisualLogger.cpp exec command) and has no
 			// link-time use from Engine, so it is dynamically loaded rather than linked to avoid a

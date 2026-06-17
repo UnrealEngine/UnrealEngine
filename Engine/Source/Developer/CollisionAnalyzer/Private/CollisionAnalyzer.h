@@ -7,7 +7,7 @@
 #include "CoreMinimal.h"
 #include "Engine/EngineTypes.h"
 #include "CollisionQueryParams.h"
-#include "ICollisionAnalyzer.h"
+#include "Collision/ICollisionAnalyzer.h"
 #include "Serialization/NameAsStringProxyArchive.h"
 
 class SWidget;

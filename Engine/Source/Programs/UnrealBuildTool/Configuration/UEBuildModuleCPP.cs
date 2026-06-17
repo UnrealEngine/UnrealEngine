@@ -215,7 +215,6 @@ namespace UnrealBuildTool
 			new("Documentation", "SourceControl"),
 			new("Engine", "AudioMixer"),
 			new("Engine", "CinematicCamera"),
-			new("Engine", "CollisionAnalyzer"),
 			new("Engine", "GameplayTags"),
 			new("Engine", "Kismet"),
 			new("Engine", "Landscape"),

@@ -1554,7 +1554,7 @@ void UWorld::Tick( ELevelTick TickType, float DeltaSeconds )
 	// Tick collision analyzer (only if level is really ticking)
 	if(TickType == LEVELTICK_All || TickType == LEVELTICK_ViewportsOnly)
 	{
-		ICollisionAnalyzer* Analyzer = FCollisionAnalyzerModule::Get();
+		ICollisionAnalyzer* Analyzer = GetCollisionAnalyzer();
 		Analyzer->TickAnalyzer(this);
 		GCollisionAnalyzerIsRecording = Analyzer->IsRecording();
 	}

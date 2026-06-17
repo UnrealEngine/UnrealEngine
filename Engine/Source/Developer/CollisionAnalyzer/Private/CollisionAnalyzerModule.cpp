@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CollisionAnalyzerModule.h"
+#include "Collision/ICollisionAnalyzer.h"
+#include "Features/IModularFeatures.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Engine/GameViewportClient.h"
 #include "Textures/SlateIcon.h"
@@ -26,6 +28,7 @@ void FCollisionAnalyzerModule::StartupModule()
 	FCollisionAnalyzerStyle::Initialize();
 
 	CollisionAnalyzer = new FCollisionAnalyzer();
+	IModularFeatures::Get().RegisterModularFeature(ICollisionAnalyzer::FeatureName, CollisionAnalyzer);
 
 	FGlobalTabmanager::Get()->RegisterNomadTabSpawner(CollisionAnalyzerModule::CollisionAnalyzerApp, FOnSpawnTab::CreateRaw(this, &FCollisionAnalyzerModule::SpawnCollisionAnalyzerTab))
 		.SetDisplayName(NSLOCTEXT("CollisionAnalyzerModule", "TabTitle", "Collision Analyzer"))
@@ -38,6 +41,7 @@ void FCollisionAnalyzerModule::ShutdownModule()
 {
 	if (CollisionAnalyzer != NULL)
 	{
+		IModularFeatures::Get().UnregisterModularFeature(ICollisionAnalyzer::FeatureName, CollisionAnalyzer);
 		delete CollisionAnalyzer;
 		CollisionAnalyzer = NULL;
 	}
