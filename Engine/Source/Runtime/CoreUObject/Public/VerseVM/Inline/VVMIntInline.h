@@ -121,6 +121,47 @@ inline VInt VInt::Abs(FAllocationContext Context, VInt x)
 	return VInt::AbsSlowPath(Context, x);
 }
 
+inline VInt VInt::BitAnd(FAllocationContext Context, VInt Lhs, VInt Rhs)
+{
+	if (Lhs.IsInt32() && Rhs.IsInt32())
+	{
+		return VInt(static_cast<int32>(Lhs.AsInt32() & Rhs.AsInt32()));
+	}
+	return VInt::BitAndSlowPath(Context, Lhs, Rhs);
+}
+
+inline VInt VInt::BitOr(FAllocationContext Context, VInt Lhs, VInt Rhs)
+{
+	if (Lhs.IsInt32() && Rhs.IsInt32())
+	{
+		return VInt(static_cast<int32>(Lhs.AsInt32() | Rhs.AsInt32()));
+	}
+	return VInt::BitOrSlowPath(Context, Lhs, Rhs);
+}
+
+inline VInt VInt::BitXor(FAllocationContext Context, VInt Lhs, VInt Rhs)
+{
+	if (Lhs.IsInt32() && Rhs.IsInt32())
+	{
+		return VInt(static_cast<int32>(Lhs.AsInt32() ^ Rhs.AsInt32()));
+	}
+	return VInt::BitXorSlowPath(Context, Lhs, Rhs);
+}
+
+inline VInt VInt::BitNot(FAllocationContext Context, VInt N)
+{
+	if (N.IsInt32())
+	{
+		return VInt(static_cast<int32>(~N.AsInt32()));
+	}
+	if (N.IsInt64())
+	{
+		return VInt(Context, ~N.AsInt64());
+	}
+	VHeapInt& NHeap = N.StaticCast<VHeapInt>();
+	return VInt(*VHeapInt::BitNot(Context, NHeap));
+}
+
 inline bool VInt::Eq(FAllocationContext Context, VInt Lhs, VInt Rhs)
 {
 	if (Lhs.IsInt32() && Rhs.IsInt32())
@@ -290,6 +331,39 @@ inline VInt VInt::AbsSlowPath(FAllocationContext Context, VInt N)
 {
 	VHeapInt& NHeap = N.StaticCast<VHeapInt>();
 	return VInt(NHeap.GetSign() ? *VHeapInt::UnaryMinus(Context, NHeap) : NHeap);
+}
+
+inline VInt VInt::BitAndSlowPath(FAllocationContext Context, VInt Lhs, VInt Rhs)
+{
+	if (Lhs.IsInt64() && Rhs.IsInt64()) // Medium path to handle  > int32 && < int64
+	{
+		return VInt(Context, Lhs.AsInt64() & Rhs.AsInt64());
+	}
+	VHeapInt& LhsHeap = VInt::AsHeapInt(Context, Lhs);
+	VHeapInt& RhsHeap = VInt::AsHeapInt(Context, Rhs);
+	return VInt(*VHeapInt::BitAnd(Context, LhsHeap, RhsHeap));
+}
+
+inline VInt VInt::BitOrSlowPath(FAllocationContext Context, VInt Lhs, VInt Rhs)
+{
+	if (Lhs.IsInt64() && Rhs.IsInt64()) // Medium path to handle  > int32 && < int64
+	{
+		return VInt(Context, Lhs.AsInt64() | Rhs.AsInt64());
+	}
+	VHeapInt& LhsHeap = VInt::AsHeapInt(Context, Lhs);
+	VHeapInt& RhsHeap = VInt::AsHeapInt(Context, Rhs);
+	return VInt(*VHeapInt::BitOr(Context, LhsHeap, RhsHeap));
+}
+
+inline VInt VInt::BitXorSlowPath(FAllocationContext Context, VInt Lhs, VInt Rhs)
+{
+	if (Lhs.IsInt64() && Rhs.IsInt64()) // Medium path to handle  > int32 && < int64
+	{
+		return VInt(Context, Lhs.AsInt64() ^ Rhs.AsInt64());
+	}
+	VHeapInt& LhsHeap = VInt::AsHeapInt(Context, Lhs);
+	VHeapInt& RhsHeap = VInt::AsHeapInt(Context, Rhs);
+	return VInt(*VHeapInt::BitXor(Context, LhsHeap, RhsHeap));
 }
 
 inline bool VInt::LtSlowPath(FAllocationContext Context, VInt Lhs, VInt Rhs)

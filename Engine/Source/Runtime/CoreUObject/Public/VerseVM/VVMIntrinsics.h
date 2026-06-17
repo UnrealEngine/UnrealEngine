@@ -23,6 +23,10 @@ struct AUTORTFM_DISABLE VIntrinsics : VCell
 	TWriteBarrier<VFunction> Abs;
 	TWriteBarrier<VFunction> Ceil;
 	TWriteBarrier<VFunction> Floor;
+	TWriteBarrier<VFunction> BitAnd;
+	TWriteBarrier<VFunction> BitOr;
+	TWriteBarrier<VFunction> BitXor;
+	TWriteBarrier<VFunction> BitNot;
 	TWriteBarrier<VFunction> ConcatenateMaps;
 	TWriteBarrier<VFunction> WeakMapType;
 	TWriteBarrier<VFunction> FitsInPlayerMap;
@@ -41,6 +45,10 @@ private:
 	COREUOBJECT_API static FNativeCallResult AbsImpl(FRunningContext Context, VValue Self, VNativeProcedure::Args Arguments);
 	COREUOBJECT_API static FNativeCallResult CeilImpl(FRunningContext Context, VValue Self, VNativeProcedure::Args Arguments);
 	COREUOBJECT_API static FNativeCallResult FloorImpl(FRunningContext Context, VValue Self, VNativeProcedure::Args Arguments);
+	COREUOBJECT_API static FNativeCallResult BitAndImpl(FRunningContext Context, VValue Self, VNativeProcedure::Args Arguments);
+	COREUOBJECT_API static FNativeCallResult BitOrImpl(FRunningContext Context, VValue Self, VNativeProcedure::Args Arguments);
+	COREUOBJECT_API static FNativeCallResult BitXorImpl(FRunningContext Context, VValue Self, VNativeProcedure::Args Arguments);
+	COREUOBJECT_API static FNativeCallResult BitNotImpl(FRunningContext Context, VValue Self, VNativeProcedure::Args Arguments);
 	COREUOBJECT_API static FNativeCallResult ConcatenateMapsImpl(FRunningContext Context, VValue Self, VNativeProcedure::Args Arguments);
 	COREUOBJECT_API static FNativeCallResult WeakMapTypeImpl(FRunningContext Context, VValue Self, VNativeProcedure::Args Arguments);
 	COREUOBJECT_API static FNativeCallResult FitsInPlayerMapImpl(FRunningContext Context, VValue Self, VNativeProcedure::Args Arguments);

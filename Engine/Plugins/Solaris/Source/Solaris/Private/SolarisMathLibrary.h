@@ -31,6 +31,10 @@ public:
 	UFUNCTION(CustomThunk) static /*int64*/void Add(int64 LHS, int64 RHS);
 	UFUNCTION(CustomThunk) static /*int64*/void Subtract(int64 LHS, int64 RHS);
 	UFUNCTION(CustomThunk) static /*int64*/void Multiply(int64 LHS, int64 RHS);
+	UFUNCTION(CustomThunk) static /*int64*/void BitAnd(int64 LHS, int64 RHS);
+	UFUNCTION(CustomThunk) static /*int64*/void BitOr(int64 LHS, int64 RHS);
+	UFUNCTION(CustomThunk) static /*int64*/void BitXor(int64 LHS, int64 RHS);
+	UFUNCTION(CustomThunk) static /*int64*/void BitNot(int64 Value);
 	UFUNCTION(CustomThunk) static /*TOptional<FVerseRat>*/void Divide(int64 LHS, int64 RHS); // Integer divide by zero fails
 	UFUNCTION(CustomThunk) static /*int64*/void AddEquals(int64& LHS, int64 RHS);
 	UFUNCTION(CustomThunk) static /*int64*/void SubtractEquals(int64& LHS, int64 RHS);
@@ -41,6 +45,10 @@ public:
 	DECLARE_FUNCTION(execAdd);
 	DECLARE_FUNCTION(execSubtract);
 	DECLARE_FUNCTION(execMultiply);
+	DECLARE_FUNCTION(execBitAnd);
+	DECLARE_FUNCTION(execBitOr);
+	DECLARE_FUNCTION(execBitXor);
+	DECLARE_FUNCTION(execBitNot);
 	DECLARE_FUNCTION(execDivide);
 	DECLARE_FUNCTION(execAddEquals);
 	DECLARE_FUNCTION(execSubtractEquals);

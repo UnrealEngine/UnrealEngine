@@ -158,6 +158,37 @@ DEFINE_OVERFLOW_BINARY_INTRINSIC(USolarisMathLibrary_Int, int64_t, FInt64Propert
 DEFINE_OVERFLOW_BINARY_INTRINSIC(USolarisMathLibrary_Int, int64_t, FInt64Property, uLang::CheckedI64Subtract, Subtract, "integer subtract overflow")
 DEFINE_OVERFLOW_BINARY_INTRINSIC(USolarisMathLibrary_Int, int64_t, FInt64Property, uLang::CheckedI64Multiply, Multiply, "integer multiply overflow")
 
+DEFINE_FUNCTION(USolarisMathLibrary_Int::execBitAnd)
+{
+	PARAM_PASSED_BY_VAL_INITED(Lhs, FInt64Property, int64_t);
+	PARAM_PASSED_BY_VAL_INITED(Rhs, FInt64Property, int64_t);
+	P_FINISH;
+	*(int64_t*)RESULT_PARAM = Lhs & Rhs;
+}
+
+DEFINE_FUNCTION(USolarisMathLibrary_Int::execBitOr)
+{
+	PARAM_PASSED_BY_VAL_INITED(Lhs, FInt64Property, int64_t);
+	PARAM_PASSED_BY_VAL_INITED(Rhs, FInt64Property, int64_t);
+	P_FINISH;
+	*(int64_t*)RESULT_PARAM = Lhs | Rhs;
+}
+
+DEFINE_FUNCTION(USolarisMathLibrary_Int::execBitXor)
+{
+	PARAM_PASSED_BY_VAL_INITED(Lhs, FInt64Property, int64_t);
+	PARAM_PASSED_BY_VAL_INITED(Rhs, FInt64Property, int64_t);
+	P_FINISH;
+	*(int64_t*)RESULT_PARAM = Lhs ^ Rhs;
+}
+
+DEFINE_FUNCTION(USolarisMathLibrary_Int::execBitNot)
+{
+	PARAM_PASSED_BY_VAL_INITED(Value, FInt64Property, int64_t);
+	P_FINISH;
+	*(int64_t*)RESULT_PARAM = ~Value;
+}
+
 DEFINE_FUNCTION(USolarisMathLibrary_Int::execDivide)
 {
 	PARAM_PASSED_BY_VAL_INITED(Left, FInt64Property, int64);

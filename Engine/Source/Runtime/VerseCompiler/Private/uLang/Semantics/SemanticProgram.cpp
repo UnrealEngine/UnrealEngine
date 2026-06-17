@@ -157,6 +157,10 @@ void CIntrinsicSymbols::Initialize(CSymbolTable& Symbols)
 #undef POSTFIX_OP_NAME_PREFIX
 #undef OP_NAME_SUFFIX
     _FuncNameAbs = Symbols.AddChecked("Abs");
+    _FuncNameBitAnd = Symbols.AddChecked("BitAnd");
+    _FuncNameBitOr = Symbols.AddChecked("BitOr");
+    _FuncNameBitXor = Symbols.AddChecked("BitXor");
+    _FuncNameBitNot = Symbols.AddChecked("BitNot");
     _FuncNameCeil = Symbols.AddChecked("Ceil");
     _FuncNameFloor = Symbols.AddChecked("Floor");
     _FuncNameWeakMap = Symbols.AddChecked("weak_map");
@@ -697,6 +701,28 @@ void CSemanticProgram::AddStandardAccessLevelAttributes(CAttributable* NewAccess
     NewAccessLevel->AddAttributeClass(_attributeScopeVar);
     NewAccessLevel->AddAttributeClass(_attributeScopeSpecifier);
     NewAccessLevel->AddAttributeClass(_attributeScopeScopedDefinition);
+}
+
+static void AddAvailableAttribute(CSemanticProgram& Program, CFunction* Function, const CSymbol& VersionFieldName, uint64_t Version)
+{
+    const CClass* AvailableClass = Program._availableClass;
+    if (!AvailableClass || !Function)
+    {
+        return;
+    }
+
+    TSRef<CExprNumber> VersionExpr = TSRef<CExprNumber>::New(Program, static_cast<int64_t>(Version));
+    TSRef<CExprIdentifierUnresolved> NameExpr = TSRef<CExprIdentifierUnresolved>::New(VersionFieldName);
+    TSRef<CExprDefinition> ArgExpr = TSRef<CExprDefinition>::New(Move(NameExpr), nullptr, Move(VersionExpr));
+
+    TArray<TSRef<CExpressionBase>> BodyExprs;
+    BodyExprs.Add(Move(ArgExpr));
+    CExprMacroCall::CClause BodyClause(EMacroClauseTag::None, CExprMacroCall::CClause::EForm::Synthetic, Move(BodyExprs));
+
+    TSRef<CExprIdentifierClass> ClassExpr = TSRef<CExprIdentifierClass>::New(AvailableClass->GetTypeType());
+    TSRef<CExprArchetypeInstantiation> AttrExpr = TSRef<CExprArchetypeInstantiation>::New(Move(ClassExpr), Move(BodyClause), AvailableClass, false);
+
+    Function->GetAttributes().AddAttribute(SAttribute{Move(AttrExpr), SAttribute::EType::Attribute});
 }
 
 void CSemanticProgram::PopulateCoreAPI()
@@ -1327,6 +1353,16 @@ void CSemanticProgram::PopulateCoreAPI()
     _IntSubtractAssignOp   = AddAssignOp(_intType, _IntrinsicSymbols._OpNameSubRMW);
     _IntMultiplyAssignOp   = AddAssignOp(_intType, _IntrinsicSymbols._OpNameMulRMW);
     _IntAbs                = AddUnaryOp (_intType, _IntrinsicSymbols._FuncNameAbs);
+    _IntBitAnd             = AddBinaryOp(_intType, _IntrinsicSymbols._FuncNameBitAnd);
+    _IntBitOr              = AddBinaryOp(_intType, _IntrinsicSymbols._FuncNameBitOr);
+    _IntBitXor             = AddBinaryOp(_intType, _IntrinsicSymbols._FuncNameBitXor);
+    _IntBitNot             = AddUnaryOp (_intType, _IntrinsicSymbols._FuncNameBitNot);
+
+    constexpr uint64_t BitwiseAvailableVersion = 4200;
+    AddAvailableAttribute(*this, _IntBitAnd, _IntrinsicSymbols._MinUploadedAtFNVersion, BitwiseAvailableVersion);
+    AddAvailableAttribute(*this, _IntBitOr,  _IntrinsicSymbols._MinUploadedAtFNVersion, BitwiseAvailableVersion);
+    AddAvailableAttribute(*this, _IntBitXor, _IntrinsicSymbols._MinUploadedAtFNVersion, BitwiseAvailableVersion);
+    AddAvailableAttribute(*this, _IntBitNot, _IntrinsicSymbols._MinUploadedAtFNVersion, BitwiseAvailableVersion);
 
     _IntGreaterOp          = AddBinaryOp(_intType, _IntrinsicSymbols._OpNameGreater, true);
     _IntGreaterEqualOp     = AddBinaryOp(_intType, _IntrinsicSymbols._OpNameGreaterEqual, true);

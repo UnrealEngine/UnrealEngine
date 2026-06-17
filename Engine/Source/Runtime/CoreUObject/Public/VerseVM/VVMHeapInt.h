@@ -85,6 +85,11 @@ struct VHeapInt final : VHeapValue
 	AUTORTFM_DISABLE COREUOBJECT_API static TTuple<VHeapInt*, Digit> DivideModulo(FAllocationContext, VHeapInt&, Digit);
 	AUTORTFM_DISABLE COREUOBJECT_API static VHeapInt* UnaryMinus(FAllocationContext, VHeapInt& X);
 
+	AUTORTFM_DISABLE COREUOBJECT_API static VHeapInt* BitAnd(FAllocationContext, VHeapInt& X, VHeapInt& Y);
+	AUTORTFM_DISABLE COREUOBJECT_API static VHeapInt* BitOr(FAllocationContext, VHeapInt& X, VHeapInt& Y);
+	AUTORTFM_DISABLE COREUOBJECT_API static VHeapInt* BitXor(FAllocationContext, VHeapInt& X, VHeapInt& Y);
+	AUTORTFM_DISABLE COREUOBJECT_API static VHeapInt* BitNot(FAllocationContext, VHeapInt& X);
+
 	enum class ComparisonResult
 	{
 		Equal,
@@ -171,6 +176,9 @@ private:
 
 	AUTORTFM_DISABLE static VHeapInt* AbsoluteAdd(FAllocationContext, VHeapInt& X, VHeapInt& Y, bool ResultSign);
 	AUTORTFM_DISABLE static VHeapInt* AbsoluteSub(FAllocationContext, VHeapInt& X, VHeapInt& Y, bool ResultSign);
+
+	template <typename DigitOpType>
+	AUTORTFM_DISABLE static VHeapInt* BitwiseOp(FAllocationContext, VHeapInt& X, VHeapInt& Y, DigitOpType Op);
 
 	Digit AbsoluteInplaceAdd(const VHeapInt& Summand, uint32 StartIndex);
 	Digit AbsoluteInplaceSub(const VHeapInt& Subtrahend, uint32 StartIndex);

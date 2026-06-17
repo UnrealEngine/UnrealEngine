@@ -349,6 +349,42 @@ AUTORTFM_DISABLE static CCodeResult EmitFloor(
 	return EmitIntrinsicCall(Emitter, Location, Arguments, Intrinsics, &VIntrinsics::Floor, /*bCalleeYields*/ false);
 }
 
+AUTORTFM_DISABLE static CCodeResult EmitBitAnd(
+	FOpEmitter& Emitter,
+	const FLocation& Location,
+	TArrayView<FValueOperand> Arguments,
+	const VIntrinsics& Intrinsics)
+{
+	return EmitIntrinsicCall(Emitter, Location, Arguments, Intrinsics, &VIntrinsics::BitAnd, /*bCalleeYields*/ false);
+}
+
+AUTORTFM_DISABLE static CCodeResult EmitBitOr(
+	FOpEmitter& Emitter,
+	const FLocation& Location,
+	TArrayView<FValueOperand> Arguments,
+	const VIntrinsics& Intrinsics)
+{
+	return EmitIntrinsicCall(Emitter, Location, Arguments, Intrinsics, &VIntrinsics::BitOr, /*bCalleeYields*/ false);
+}
+
+AUTORTFM_DISABLE static CCodeResult EmitBitXor(
+	FOpEmitter& Emitter,
+	const FLocation& Location,
+	TArrayView<FValueOperand> Arguments,
+	const VIntrinsics& Intrinsics)
+{
+	return EmitIntrinsicCall(Emitter, Location, Arguments, Intrinsics, &VIntrinsics::BitXor, /*bCalleeYields*/ false);
+}
+
+AUTORTFM_DISABLE static CCodeResult EmitBitNot(
+	FOpEmitter& Emitter,
+	const FLocation& Location,
+	TArrayView<FValueOperand> Arguments,
+	const VIntrinsics& Intrinsics)
+{
+	return EmitIntrinsicCall(Emitter, Location, Arguments, Intrinsics, &VIntrinsics::BitNot, /*bCalleeYields*/ false);
+}
+
 AUTORTFM_DISABLE static CCodeResult EmitConcatenateMaps(
 	FOpEmitter& Emitter,
 	const FLocation& Location,
@@ -1821,6 +1857,10 @@ public:
 				{           Config.InProgram._IntLessOp,   &EmitBinaryOp<FOpLt>},
 				{      Config.InProgram._IntLessEqualOp,  &EmitBinaryOp<FOpLte>},
 				{              Config.InProgram._IntAbs,               &EmitAbs},
+				{           Config.InProgram._IntBitAnd,            &EmitBitAnd},
+				{            Config.InProgram._IntBitOr,             &EmitBitOr},
+				{           Config.InProgram._IntBitXor,            &EmitBitXor},
+				{           Config.InProgram._IntBitNot,            &EmitBitNot},
 				{        Config.InProgram._RationalCeil,              &EmitCeil},
 				{       Config.InProgram._RationalFloor,             &EmitFloor},
 				{       Config.InProgram._FloatNegateOp,   &EmitUnaryOp<FOpNeg>},

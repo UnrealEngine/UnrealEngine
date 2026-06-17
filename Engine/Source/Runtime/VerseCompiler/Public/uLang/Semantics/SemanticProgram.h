@@ -233,6 +233,10 @@ public:
     CSymbol _OpNameQuery;
 
     CSymbol _FuncNameAbs;
+    CSymbol _FuncNameBitAnd;
+    CSymbol _FuncNameBitOr;
+    CSymbol _FuncNameBitXor;
+    CSymbol _FuncNameBitNot;
     CSymbol _FuncNameCeil;
     CSymbol _FuncNameFloor;
     CSymbol _FuncNameWeakMap;
@@ -493,6 +497,10 @@ public:
     CFunction* _IntSubtractAssignOp{nullptr};
     CFunction* _IntMultiplyAssignOp{nullptr};
     CFunction* _IntAbs{nullptr};
+    CFunction* _IntBitAnd{nullptr};
+    CFunction* _IntBitOr{nullptr};
+    CFunction* _IntBitXor{nullptr};
+    CFunction* _IntBitNot{nullptr};
 
     CFunction* _IntGreaterOp{nullptr};
     CFunction* _IntGreaterEqualOp{nullptr};

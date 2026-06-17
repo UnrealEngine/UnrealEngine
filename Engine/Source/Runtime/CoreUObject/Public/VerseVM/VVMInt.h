@@ -87,6 +87,10 @@ struct AUTORTFM_DISABLE VInt : VValue
 	static VInt Mod(FAllocationContext Context, VInt Lhs, VInt Rhs);
 	static VInt Neg(FAllocationContext Context, VInt N);
 	static VInt Abs(FAllocationContext Context, VInt N);
+	static VInt BitAnd(FAllocationContext Context, VInt Lhs, VInt Rhs);
+	static VInt BitOr(FAllocationContext Context, VInt Lhs, VInt Rhs);
+	static VInt BitXor(FAllocationContext Context, VInt Lhs, VInt Rhs);
+	static VInt BitNot(FAllocationContext Context, VInt N);
 	static bool Eq(FAllocationContext Context, VInt Lhs, VInt Rhs);
 	static bool Eq(FAllocationContext Context, VInt Lhs, VValue Rhs);
 	static bool Gt(FAllocationContext Context, VInt Lhs, VInt Rhs);
@@ -110,6 +114,9 @@ private:
 	static VInt ModSlowPath(FAllocationContext Context, VInt Lhs, VInt Rhs);
 	static VInt NegSlowPath(FAllocationContext Context, VInt N);
 	static VInt AbsSlowPath(FAllocationContext Context, VInt N);
+	static VInt BitAndSlowPath(FAllocationContext Context, VInt Lhs, VInt Rhs);
+	static VInt BitOrSlowPath(FAllocationContext Context, VInt Lhs, VInt Rhs);
+	static VInt BitXorSlowPath(FAllocationContext Context, VInt Lhs, VInt Rhs);
 	static bool EqSlowPath(FAllocationContext Context, VInt Lhs, VInt Rhs);
 	static bool LtSlowPath(FAllocationContext, VInt Lhs, VInt Rhs);
 	static bool GtSlowPath(FAllocationContext, VInt Lhs, VInt Rhs);

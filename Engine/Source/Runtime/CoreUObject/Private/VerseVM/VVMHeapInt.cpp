@@ -1349,6 +1349,78 @@ VHeapInt* VHeapInt::AbsoluteSub(FAllocationContext Context,
 	return Result->RightTrim(Context);
 }
 
+template <typename DigitOpType>
+VHeapInt* VHeapInt::BitwiseOp(FAllocationContext Context, VHeapInt& X, VHeapInt& Y, DigitOpType Op)
+{
+	// Conditional negation: -V == (V ^ ~0) + 1 and +V == (V ^ 0) + 0, so a sign-dependent
+	// mask + initial carry make the sign-magnitude <-> two's-complement conversions unconditional.
+	const Digit XMask = X.GetSign() ? ~Digit(0) : Digit(0);
+	const Digit YMask = Y.GetSign() ? ~Digit(0) : Digit(0);
+	// The masks are the operands' two's-complement sign extensions, so Op of the masks is the
+	// result's sign extension: both its sign and its back-conversion mask, known up front.
+	const Digit ResultMask = Op(XMask, YMask);
+
+	// One extra digit: a negative result's magnitude can carry into a new digit (e.g. -2 & -3 == -4).
+	const uint32 NumDigits = FMath::Max(X.GetLength(), Y.GetLength()) + 1;
+	VHeapInt* Result = CreateWithLength(Context, NumDigits);
+
+	// The carried addend is 0 or 1, so a digit wraps at most once and the carry-out is Sum < Carry.
+	Digit XCarry = XMask & 1;
+	Digit YCarry = YMask & 1;
+	Digit ResultCarry = ResultMask & 1;
+	for (uint32 Index = 0; Index < NumDigits; ++Index)
+	{
+		const Digit XDigit = ((Index < X.GetLength() ? X.GetDigit(Index) : Digit(0)) ^ XMask) + XCarry;
+		XCarry = XDigit < XCarry;
+		const Digit YDigit = ((Index < Y.GetLength() ? Y.GetDigit(Index) : Digit(0)) ^ YMask) + YCarry;
+		YCarry = YDigit < YCarry;
+		const Digit ResultDigit = (Op(XDigit, YDigit) ^ ResultMask) + ResultCarry;
+		ResultCarry = ResultDigit < ResultCarry;
+		Result->SetDigit(Index, ResultDigit);
+	}
+	Result->SetSign(ResultMask != 0);
+	return Result->RightTrim(Context);
+}
+
+VHeapInt* VHeapInt::BitAnd(FAllocationContext Context, VHeapInt& X, VHeapInt& Y)
+{
+	return BitwiseOp(Context, X, Y, [](Digit A, Digit B) { return A & B; });
+}
+
+VHeapInt* VHeapInt::BitOr(FAllocationContext Context, VHeapInt& X, VHeapInt& Y)
+{
+	return BitwiseOp(Context, X, Y, [](Digit A, Digit B) { return A | B; });
+}
+
+VHeapInt* VHeapInt::BitXor(FAllocationContext Context, VHeapInt& X, VHeapInt& Y)
+{
+	return BitwiseOp(Context, X, Y, [](Digit A, Digit B) { return A ^ B; });
+}
+
+VHeapInt* VHeapInt::BitNot(FAllocationContext Context, VHeapInt& X)
+{
+	// ~V == -(V + 1): the result's sign always flips, so exactly one of the two conversions has a mask.
+	const Digit XMask = X.GetSign() ? ~Digit(0) : Digit(0);
+	const Digit ResultMask = ~XMask;
+
+	// One extra digit: for non-negative V the result magnitude is |V| + 1 (e.g. ~0xFFFFFFFF).
+	const uint32 NumDigits = X.GetLength() + 1;
+	VHeapInt* Result = CreateWithLength(Context, NumDigits);
+
+	Digit XCarry = XMask & 1;
+	Digit ResultCarry = ResultMask & 1;
+	for (uint32 Index = 0; Index < NumDigits; ++Index)
+	{
+		const Digit XDigit = ((Index < X.GetLength() ? X.GetDigit(Index) : Digit(0)) ^ XMask) + XCarry;
+		XCarry = XDigit < XCarry;
+		const Digit ResultDigit = (~XDigit ^ ResultMask) + ResultCarry;
+		ResultCarry = ResultDigit < ResultCarry;
+		Result->SetDigit(Index, ResultDigit);
+	}
+	Result->SetSign(ResultMask != 0);
+	return Result->RightTrim(Context);
+}
+
 VHeapInt* VHeapInt::RightTrim(FAllocationContext Context)
 {
 	if (IsZero())

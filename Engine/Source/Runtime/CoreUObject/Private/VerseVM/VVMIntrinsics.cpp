@@ -68,6 +68,18 @@ VIntrinsics::VIntrinsics(FAllocationContext Context, VPackage& BuiltInPackage)
 	Floor.Set(Context, MakeFunction(Context, 1, &FloorImpl, "(/Verse.org/Verse:)Floor"));
 	BuiltInPackage.AddDefinition(Context, VUniqueString::New(Context, "(/Verse.org/Verse/(/Verse.org/Verse:)Floor:)Native"), *Floor);
 
+	BitAnd.Set(Context, MakeFunction(Context, 2, &BitAndImpl, "(/Verse.org/Verse:)BitAnd"));
+	BuiltInPackage.AddDefinition(Context, VUniqueString::New(Context, "(/Verse.org/Verse/(/Verse.org/Verse:)BitAnd:)Native"), *BitAnd);
+
+	BitOr.Set(Context, MakeFunction(Context, 2, &BitOrImpl, "(/Verse.org/Verse:)BitOr"));
+	BuiltInPackage.AddDefinition(Context, VUniqueString::New(Context, "(/Verse.org/Verse/(/Verse.org/Verse:)BitOr:)Native"), *BitOr);
+
+	BitXor.Set(Context, MakeFunction(Context, 2, &BitXorImpl, "(/Verse.org/Verse:)BitXor"));
+	BuiltInPackage.AddDefinition(Context, VUniqueString::New(Context, "(/Verse.org/Verse/(/Verse.org/Verse:)BitXor:)Native"), *BitXor);
+
+	BitNot.Set(Context, MakeFunction(Context, 1, &BitNotImpl, "(/Verse.org/Verse:)BitNot"));
+	BuiltInPackage.AddDefinition(Context, VUniqueString::New(Context, "(/Verse.org/Verse/(/Verse.org/Verse:)BitNot:)Native"), *BitNot);
+
 	ConcatenateMaps.Set(Context, MakeFunction(Context, 2, &ConcatenateMapsImpl, "(/Verse.org/Verse:)ConcatenateMaps"));
 	BuiltInPackage.AddDefinition(Context, VUniqueString::New(Context, "(/Verse.org/Verse/(/Verse.org/Verse:)ConcatenateMaps:)Native"), *ConcatenateMaps);
 
@@ -118,6 +130,37 @@ FNativeCallResult VIntrinsics::FloorImpl(FRunningContext Context, VValue Self, V
 	}
 	VRational& Argument = Arguments[0].StaticCast<VRational>();
 	V_RETURN(Argument.Floor(Context));
+}
+
+FNativeCallResult VIntrinsics::BitAndImpl(FRunningContext Context, VValue Self, VNativeProcedure::Args Arguments)
+{
+	checkSlow(Arguments.Num() == 2); // The interpreter already checks this
+	V_REQUIRE_CONCRETE(Arguments[0]);
+	V_REQUIRE_CONCRETE(Arguments[1]);
+	V_RETURN(VValue(VInt::BitAnd(Context, VInt(Arguments[0]), VInt(Arguments[1]))));
+}
+
+FNativeCallResult VIntrinsics::BitOrImpl(FRunningContext Context, VValue Self, VNativeProcedure::Args Arguments)
+{
+	checkSlow(Arguments.Num() == 2); // The interpreter already checks this
+	V_REQUIRE_CONCRETE(Arguments[0]);
+	V_REQUIRE_CONCRETE(Arguments[1]);
+	V_RETURN(VValue(VInt::BitOr(Context, VInt(Arguments[0]), VInt(Arguments[1]))));
+}
+
+FNativeCallResult VIntrinsics::BitXorImpl(FRunningContext Context, VValue Self, VNativeProcedure::Args Arguments)
+{
+	checkSlow(Arguments.Num() == 2); // The interpreter already checks this
+	V_REQUIRE_CONCRETE(Arguments[0]);
+	V_REQUIRE_CONCRETE(Arguments[1]);
+	V_RETURN(VValue(VInt::BitXor(Context, VInt(Arguments[0]), VInt(Arguments[1]))));
+}
+
+FNativeCallResult VIntrinsics::BitNotImpl(FRunningContext Context, VValue Self, VNativeProcedure::Args Arguments)
+{
+	checkSlow(Arguments.Num() == 1); // The interpreter already checks this
+	V_REQUIRE_CONCRETE(Arguments[0]);
+	V_RETURN(VValue(VInt::BitNot(Context, VInt(Arguments[0]))));
 }
 
 FNativeCallResult VIntrinsics::ConcatenateMapsImpl(FRunningContext Context, VValue Self, VNativeProcedure::Args Arguments)
@@ -204,6 +247,10 @@ void VIntrinsics::VisitReferencesImpl(TVisitor& Visitor)
 	Visitor.Visit(Abs, TEXT("Abs"));
 	Visitor.Visit(Ceil, TEXT("Ceil"));
 	Visitor.Visit(Floor, TEXT("Floor"));
+	Visitor.Visit(BitAnd, TEXT("BitAnd"));
+	Visitor.Visit(BitOr, TEXT("BitOr"));
+	Visitor.Visit(BitXor, TEXT("BitXor"));
+	Visitor.Visit(BitNot, TEXT("BitNot"));
 	Visitor.Visit(ConcatenateMaps, TEXT("ConcatenateMaps"));
 	Visitor.Visit(WeakMapType, TEXT("WeakMapType"));
 	Visitor.Visit(FitsInPlayerMap, TEXT("FitsInPlayerMap"));
