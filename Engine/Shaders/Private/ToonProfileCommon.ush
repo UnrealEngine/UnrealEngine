@@ -79,7 +79,7 @@ float EvaluateToonProfileDiffuseDither(in float ToonProfileId, in float2 Pattern
 
 		PatternUVs = frac(PatternUVs * ToonProfileEvaluateSettings.DiffuseRampOffsetSize);
 
-		const float2 FullOrigin = float2(0.0f, TOON_PROFILE_TEXTURES_Y + TOON_PROFILE_TEXTURE_RAMPOFFSET_IDX * View.ToonProfileDitherPatternSizeAndInvSize.x);
+		const float2 FullOrigin = float2(0.0f, TOON_PROFILE_TEXTURES_Y + TOON_PROFILE_TEXTURE_RAMPOFFSET_IDX * View.ToonProfileTextureSizeAndInvSize.x);
 		const float2 BakeOrigin = FullOrigin + 1.0f;
 		
 		const float2 BakeCoords        = BakeOrigin + PatternUVs * View.ToonProfileDitherPatternSizeAndInvSize.x;
