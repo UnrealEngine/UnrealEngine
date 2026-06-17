@@ -12,6 +12,8 @@
 #include "GameFeaturePluginTestsHelper.h"
 #include "GameFeaturesSubsystem.h"
 #include "GameFeatureTypes.h"
+#include "HAL/FileManager.h"
+#include "Interfaces/IPluginManager.h"
 
 DEFINE_LATENT_AUTOMATION_COMMAND_ONE_PARAMETER(FWaitForTrue, bool*, bVariableToWaitFor);
 bool FWaitForTrue::Update()
@@ -414,6 +416,181 @@ bool FGameFeatureSubsystemTestCreatePlugin::RunTest(const FString& Parameters)
 	LatentTestPluginState(EGameFeaturePluginState::Active, PluginCURL);
 	LatentTestPluginState(EGameFeaturePluginState::Active, PluginDURL);
 	*/
+
+	return true;
+}
+
+/**
+ * BuildActivateDependencyAutoStateOverrides:
+ *   Parent (Active) -> Child (Loaded, Activate=true)
+ *     expect: override map contains Child -> Active, Parent absent.
+ */
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FGameFeatureSubsystemTest_ActivateDependencyOverride, FTestGameFeaturePluginBase, "GameFeaturePlugin.Subsystem.ActivateDependencyOverride", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
+bool FGameFeatureSubsystemTest_ActivateDependencyOverride::RunTest(const FString& Parameters)
+{
+	// Always clean up on-disk synthetic plugin dirs and refresh IPluginManager so registrations are dropped,
+	// even on early-return error paths. Set up before any state mutation so partial-failure cases also clean up.
+	ON_SCOPE_EXIT
+	{
+		const FString GFPDir = FPaths::ProjectPluginsDir() / TEXT("GameFeatures");
+		IFileManager& FM = IFileManager::Get();
+		FM.DeleteDirectory(*(GFPDir / TEXT("GFPTestSingleRoot")), /*bRequireExists*/ false, /*Tree*/ true);
+		FM.DeleteDirectory(*(GFPDir / TEXT("GFPTestSingleDep")),  /*bRequireExists*/ false, /*Tree*/ true);
+		IPluginManager::Get().RefreshPluginsList();
+	};
+
+	FGameFeatureProperties ChildProperties;
+	ChildProperties.PluginName = TEXT("GFPTestSingleDep");
+	ChildProperties.BuiltinAutoState = EGameFeatureTargetState::Loaded;
+	FString ChildURL;
+	if (!CreateGameFeaturePlugin(ChildProperties, ChildURL))
+	{
+		AddError(TEXT("Failed to create child synthetic GFP"));
+		return true;
+	}
+
+	FGameFeatureProperties ParentProperties;
+	ParentProperties.PluginName = TEXT("GFPTestSingleRoot");
+	ParentProperties.BuiltinAutoState = EGameFeatureTargetState::Active;
+	ParentProperties.Depends = { FGameFeatureDependsProperties{ TEXT("GFPTestSingleDep"), EShouldActivate::Yes } };
+	FString ParentURL;
+	if (!CreateGameFeaturePlugin(ParentProperties, ParentURL))
+	{
+		AddError(TEXT("Failed to create parent synthetic GFP"));
+		return true;
+	}
+
+	IPluginManager& PM = IPluginManager::Get();
+	PM.AddToPluginsList(FPaths::ProjectPluginsDir() / TEXT("GameFeatures") / TEXT("GFPTestSingleRoot") / TEXT("GFPTestSingleRoot.uplugin"));
+	PM.AddToPluginsList(FPaths::ProjectPluginsDir() / TEXT("GameFeatures") / TEXT("GFPTestSingleDep") / TEXT("GFPTestSingleDep.uplugin"));
+	PM.RefreshPluginsList();
+
+	TSharedPtr<IPlugin> ParentPlugin = PM.FindPlugin(TEXT("GFPTestSingleRoot"));
+	TSharedPtr<IPlugin> ChildPlugin = PM.FindPlugin(TEXT("GFPTestSingleDep"));
+	if (!TestNotNull(TEXT("Parent plugin not registered with IPluginManager"), ParentPlugin.Get()) ||
+		!TestNotNull(TEXT("Child plugin not registered with IPluginManager"), ChildPlugin.Get()))
+	{
+		return true;
+	}
+
+	TArray<TSharedRef<IPlugin>> Plugins;
+	Plugins.Add(ParentPlugin.ToSharedRef());
+	Plugins.Add(ChildPlugin.ToSharedRef());
+
+	TMap<FString, EBuiltInAutoState> Overrides;
+	UGameFeaturesSubsystem::Get().BuildActivateDependencyAutoStateOverrides(Plugins, Overrides);
+
+	// Child must be lifted to Active because the default-Active Parent activates it via dep.
+	const EBuiltInAutoState* ChildOverride = Overrides.Find(TEXT("GFPTestSingleDep"));
+	TestNotNull(TEXT("Child must have an auto-state override entry"), ChildOverride);
+	if (ChildOverride)
+	{
+		TestEqual(TEXT("Child auto-state override must be Active"), *ChildOverride, EBuiltInAutoState::Active);
+	}
+
+	// Parent is the activator, not the target. It must NOT have an entry.
+	TestFalse(TEXT("Parent must NOT appear in the override map"), Overrides.Contains(TEXT("GFPTestSingleRoot")));
+
+	return true;
+}
+
+/**
+ * BuildActivateDependencyAutoStateOverrides transitive closure:
+ *   Root (Active) -> Mid (Loaded, Activate=true on Leaf) -> Leaf (Loaded)
+ *     expect: override map contains both Mid -> Active and Leaf -> Active, Root absent.
+ */
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FGameFeatureSubsystemTest_ActivateDependencyOverrideTransitive, FTestGameFeaturePluginBase, "GameFeaturePlugin.Subsystem.ActivateDependencyOverrideTransitive", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
+bool FGameFeatureSubsystemTest_ActivateDependencyOverrideTransitive::RunTest(const FString& Parameters)
+{
+	ON_SCOPE_EXIT
+	{
+		const FString GFPDir = FPaths::ProjectPluginsDir() / TEXT("GameFeatures");
+		IFileManager& FM = IFileManager::Get();
+		FM.DeleteDirectory(*(GFPDir / TEXT("GFPTestChainLeaf")), /*bRequireExists*/ false, /*Tree*/ true);
+		FM.DeleteDirectory(*(GFPDir / TEXT("GFPTestChainMid")),  /*bRequireExists*/ false, /*Tree*/ true);
+		FM.DeleteDirectory(*(GFPDir / TEXT("GFPTestChainRoot")), /*bRequireExists*/ false, /*Tree*/ true);
+		IPluginManager::Get().RefreshPluginsList();
+	};
+
+	FGameFeatureProperties LeafProperties;
+	LeafProperties.PluginName = TEXT("GFPTestChainLeaf");
+	LeafProperties.BuiltinAutoState = EGameFeatureTargetState::Loaded;
+	FString LeafURL;
+	if (!CreateGameFeaturePlugin(LeafProperties, LeafURL))
+	{
+		AddError(TEXT("Failed to create leaf synthetic GFP"));
+		return true;
+	}
+
+	FGameFeatureProperties MidProperties;
+	MidProperties.PluginName = TEXT("GFPTestChainMid");
+	MidProperties.BuiltinAutoState = EGameFeatureTargetState::Loaded;
+	MidProperties.Depends = { FGameFeatureDependsProperties{ TEXT("GFPTestChainLeaf"), EShouldActivate::Yes } };
+	FString MidURL;
+	if (!CreateGameFeaturePlugin(MidProperties, MidURL))
+	{
+		AddError(TEXT("Failed to create mid synthetic GFP"));
+		return true;
+	}
+
+	FGameFeatureProperties RootProperties;
+	RootProperties.PluginName = TEXT("GFPTestChainRoot");
+	RootProperties.BuiltinAutoState = EGameFeatureTargetState::Active;
+	RootProperties.Depends = { FGameFeatureDependsProperties{ TEXT("GFPTestChainMid"), EShouldActivate::Yes } };
+	FString RootURL;
+	if (!CreateGameFeaturePlugin(RootProperties, RootURL))
+	{
+		AddError(TEXT("Failed to create root synthetic GFP"));
+		return true;
+	}
+
+	IPluginManager& PM = IPluginManager::Get();
+	const FString GFPDir = FPaths::ProjectPluginsDir() / TEXT("GameFeatures");
+	PM.AddToPluginsList(GFPDir / TEXT("GFPTestChainRoot") / TEXT("GFPTestChainRoot.uplugin"));
+	PM.AddToPluginsList(GFPDir / TEXT("GFPTestChainMid")  / TEXT("GFPTestChainMid.uplugin"));
+	PM.AddToPluginsList(GFPDir / TEXT("GFPTestChainLeaf") / TEXT("GFPTestChainLeaf.uplugin"));
+	PM.RefreshPluginsList();
+
+	TSharedPtr<IPlugin> RootPlugin = PM.FindPlugin(TEXT("GFPTestChainRoot"));
+	TSharedPtr<IPlugin> MidPlugin  = PM.FindPlugin(TEXT("GFPTestChainMid"));
+	TSharedPtr<IPlugin> LeafPlugin = PM.FindPlugin(TEXT("GFPTestChainLeaf"));
+	if (!TestNotNull(TEXT("Root plugin not registered with IPluginManager"), RootPlugin.Get()) ||
+		!TestNotNull(TEXT("Mid plugin not registered with IPluginManager"),  MidPlugin.Get())  ||
+		!TestNotNull(TEXT("Leaf plugin not registered with IPluginManager"), LeafPlugin.Get()))
+	{
+		return true;
+	}
+
+	TArray<TSharedRef<IPlugin>> Plugins;
+	Plugins.Add(RootPlugin.ToSharedRef());
+	Plugins.Add(MidPlugin.ToSharedRef());
+	Plugins.Add(LeafPlugin.ToSharedRef());
+
+	TMap<FString, EBuiltInAutoState> Overrides;
+	UGameFeaturesSubsystem::Get().BuildActivateDependencyAutoStateOverrides(Plugins, Overrides);
+
+	// Direct dep of the Active root.
+	if (const EBuiltInAutoState* MidOverride = Overrides.Find(TEXT("GFPTestChainMid")))
+	{
+		TestEqual(TEXT("Mid auto-state override must be Active"), *MidOverride, EBuiltInAutoState::Active);
+	}
+	else
+	{
+		AddError(TEXT("Mid must have an auto-state override entry"));
+	}
+
+	// Transitive dep two levels deep. This is the case the simpler one-level walk missed.
+	if (const EBuiltInAutoState* LeafOverride = Overrides.Find(TEXT("GFPTestChainLeaf")))
+	{
+		TestEqual(TEXT("Leaf auto-state override must be Active"), *LeafOverride, EBuiltInAutoState::Active);
+	}
+	else
+	{
+		AddError(TEXT("Leaf must have an auto-state override entry (transitive activation)"));
+	}
+
+	// Root is the Active source, not a target.
+	TestFalse(TEXT("Root must NOT appear in the override map"), Overrides.Contains(TEXT("GFPTestChainRoot")));
 
 	return true;
 }

@@ -2722,7 +2722,79 @@ void UGameFeaturesSubsystem::CancelGameFeatureStateChange(TConstArrayView<FStrin
 	}
 }
 
+void UGameFeaturesSubsystem::BuildActivateDependencyAutoStateOverrides(TConstArrayView<TSharedRef<IPlugin>> Plugins, TMap<FString, EBuiltInAutoState>& OutOverrides) const
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("UGameFeaturesSubsystem::BuildActivateDependencyAutoStateOverrides");
+
+	const UGameFeaturesSubsystemSettings* Settings = GetDefault<UGameFeaturesSubsystemSettings>();
+
+	// Cache valid GFP details by plugin name so the closure walk below is a graph traversal, not repeated descriptor lookups.
+	TMap<FString, TSharedPtr<const FGameFeaturePluginDetails>> DetailsByName;
+	DetailsByName.Reserve(Plugins.Num());
+	for (const TSharedRef<IPlugin>& Plugin : Plugins)
+	{
+		const FString& DescriptorFilename = Plugin->GetDescriptorFileName();
+		if (DescriptorFilename.IsEmpty() || !Settings->IsValidGameFeaturePlugin(FPaths::ConvertRelativePathToFull(DescriptorFilename)))
+		{
+			continue;
+		}
+		if (TSharedPtr<const FGameFeaturePluginDetails> Details = GetGameFeaturePluginDetailsInternal(DescriptorFilename))
+		{
+			DetailsByName.Add(Plugin->GetName(), MoveTemp(Details));
+		}
+	}
+
+	// DFS the Activate=true closure from each Active root and mark every reachable dep Active. Upgrade-only insert
+	// plus skip-if-already-Active gives implicit cycle protection.
+	TArray<FString> Stack;
+	for (const TPair<FString, TSharedPtr<const FGameFeaturePluginDetails>>& Pair : DetailsByName)
+	{
+		if (Pair.Value->BuiltInAutoState != EBuiltInAutoState::Active)
+		{
+			continue;
+		}
+
+		Stack.Reset();
+		for (const FGameFeaturePluginReferenceDetails& Dep : Pair.Value->PluginDependencies)
+		{
+			if (Dep.bShouldActivate)
+			{
+				Stack.Add(FString(Dep.PluginName));
+			}
+		}
+
+		while (Stack.Num() > 0)
+		{
+			const FString DepName = Stack.Pop(EAllowShrinking::No);
+
+			EBuiltInAutoState& Existing = OutOverrides.FindOrAdd(DepName, EBuiltInAutoState::Invalid);
+			if (Existing >= EBuiltInAutoState::Active)
+			{
+				continue;
+			}
+			Existing = EBuiltInAutoState::Active;
+
+			if (const TSharedPtr<const FGameFeaturePluginDetails>* DepDetailsPtr = DetailsByName.Find(DepName))
+			{
+				for (const FGameFeaturePluginReferenceDetails& NextDep : (*DepDetailsPtr)->PluginDependencies)
+				{
+					if (NextDep.bShouldActivate)
+					{
+						Stack.Add(FString(NextDep.PluginName));
+					}
+				}
+			}
+		}
+	}
+}
+
 void UGameFeaturesSubsystem::LoadBuiltInGameFeaturePlugin(const TSharedRef<IPlugin>& Plugin, FBuiltInPluginAdditionalFilters AdditionalFilter, const FGameFeaturePluginLoadComplete& CompleteDelegate /*= FGameFeaturePluginLoadComplete()*/)
+{
+	const TMap<FString, EBuiltInAutoState> EmptyOverrides;
+	LoadBuiltInGameFeaturePlugin(Plugin, AdditionalFilter, EmptyOverrides, CompleteDelegate);
+}
+
+void UGameFeaturesSubsystem::LoadBuiltInGameFeaturePlugin(const TSharedRef<IPlugin>& Plugin, FBuiltInPluginAdditionalFilters AdditionalFilter, const TMap<FString, EBuiltInAutoState>& InActivateDependencyAutoStateOverrides, const FGameFeaturePluginLoadComplete& CompleteDelegate)
 {
 	UE_SCOPED_ENGINE_ACTIVITY(TEXT("Loading GameFeaturePlugin %s"), *Plugin->GetName());
 
@@ -2789,6 +2861,21 @@ void UGameFeaturesSubsystem::LoadBuiltInGameFeaturePlugin(const TSharedRef<IPlug
 		}
 		else
 		{
+			// Apply a precomputed Activate-dep auto-state override, but only when policy hasn't supplied its own
+			// and the override would not exceed the policy's MaximumState (e.g. sunset plugins capped at Registered).
+			if (BehaviorOptions.AutoStateOverride == EBuiltInAutoState::Invalid
+				&& BehaviorOptions.MaximumState >= EGameFeatureTargetState::Active)
+			{
+				if (const EBuiltInAutoState* DepOverride = InActivateDependencyAutoStateOverrides.Find(Plugin->GetName()))
+				{
+					if (*DepOverride > PluginDetails->BuiltInAutoState)
+					{
+						BehaviorOptions.AutoStateOverride = *DepOverride;
+						UE_LOGF(LogGameFeatures, Verbose, "Raising builtin auto state for %ls to %ls because a default-Active parent activates it",
+							*Plugin->GetName(), *LexToString(*DepOverride));
+					}
+				}
+			}
 			if (UE::GameFeatures::bAllowDownloadingAfterFirstDownloadRequest)
 			{
 				if (const UGameFeaturePluginStateMachine* GFSM = FindGameFeaturePluginStateMachine(PluginURL))
@@ -3038,9 +3125,13 @@ void UGameFeaturesSubsystem::LoadBuiltInGameFeaturePluginsInternal(TArray<TShare
 
 	Algo::TopologicalSort(Plugins, GetPluginDependencies);
 
-	auto ProcessGameFeaturePlugin = [this](const TSharedRef<IPlugin>& PluginToProcess, const TSharedRef<FAmmortizedLoadContext>& LoadContextToProcess, const FBuiltInPluginAdditionalFilters& AdditionalFilterForProcess)
+	// Resolve Activate-dep auto-state lift before per-plugin processing so deps boot at their effective state.
+	TSharedRef<TMap<FString, EBuiltInAutoState>> ActivateDependencyAutoStateOverrides = MakeShared<TMap<FString, EBuiltInAutoState>>();
+	BuildActivateDependencyAutoStateOverrides(Plugins, *ActivateDependencyAutoStateOverrides);
+
+	auto ProcessGameFeaturePlugin = [this, ActivateDependencyAutoStateOverrides](const TSharedRef<IPlugin>& PluginToProcess, const TSharedRef<FAmmortizedLoadContext>& LoadContextToProcess, const FBuiltInPluginAdditionalFilters& AdditionalFilterForProcess)
 	{
-		LoadBuiltInGameFeaturePlugin(PluginToProcess, AdditionalFilterForProcess, FGameFeaturePluginLoadComplete::CreateLambda([LoadContextToProcess, PluginToProcess](const UE::GameFeatures::FResult& Result)
+		LoadBuiltInGameFeaturePlugin(PluginToProcess, AdditionalFilterForProcess, *ActivateDependencyAutoStateOverrides, FGameFeaturePluginLoadComplete::CreateLambda([LoadContextToProcess, PluginToProcess](const UE::GameFeatures::FResult& Result)
 		{
 			LoadContextToProcess->Results.Add(PluginToProcess->GetName(), Result);
 			++LoadContextToProcess->NumPluginsLoaded;

@@ -719,9 +719,14 @@ public:
 	/** Loads all built-in game feature plugins that pass the specified filters, split over multiple frames processing only AmortizeRate plugins per frame if greater than 0. Note that AdditionalFilter must be a TFunction and not a TFunctionRef since it will be used in future ticks */
 	UE_API void LoadBuiltInGameFeaturePlugins_Amortized(const FBuiltInPluginAdditionalFilters_Copyable& AdditionalFilter_Copyable, int32 AmortizeRate, const FBuiltInGameFeaturePluginsLoaded& CompleteDelegate = FBuiltInGameFeaturePluginsLoaded());
 	UE_API void LoadBuiltInGameFeaturePlugins_Amortized(const TArray<TSharedRef<IPlugin>>& Plugins, const FBuiltInPluginAdditionalFilters_Copyable& AdditionalFilter, int32 AmortizeRate, const FBuiltInGameFeaturePluginsLoaded& CompleteDelegate = FBuiltInGameFeaturePluginsLoaded());
+
+	/** Builds a Name->Active map for every plugin transitively reachable from a default-Active root via Activate=true dependency edges, so dep activation is satisfied at boot rather than via a post-load SetDestination cycle. */
+	UE_API void BuildActivateDependencyAutoStateOverrides(TConstArrayView<TSharedRef<IPlugin>> Plugins, TMap<FString, EBuiltInAutoState>& OutOverrides) const;
+
 private:
 	TArray<TSharedRef<IPlugin>> GetInternalEnabledPlugins() const;
 	void LoadBuiltInGameFeaturePluginsInternal(TArray<TSharedRef<IPlugin>> Plugins, FBuiltInPluginAdditionalFilters AdditionalFilter, const FBuiltInPluginAdditionalFilters_Copyable& AdditionalFilter_Copyable, int32 AmortizeRate, const FBuiltInGameFeaturePluginsLoaded& CompleteDelegate = FBuiltInGameFeaturePluginsLoaded());
+	void LoadBuiltInGameFeaturePlugin(const TSharedRef<IPlugin>& Plugin, FBuiltInPluginAdditionalFilters AdditionalFilter, const TMap<FString, EBuiltInAutoState>& InActivateDependencyAutoStateOverrides, const FGameFeaturePluginLoadComplete& CompleteDelegate);
 public:
 
 	/** Returns the list of plugin filenames that have progressed beyond installed. Used in cooking to determine which will be cooked. */
