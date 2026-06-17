@@ -1956,13 +1956,14 @@ namespace UnrealBuildTool
 			// under Engine/Binaries, not Engine/Programs/Foo/Binaries
 			DirectoryReference OutputRootDirectory = GetOutputDirectoryForExecutable(Unreal.EngineDirectory, Rules.File);
 
-			// Figure out what the project directory is. If we have a uproject file, use that. Otherwise use the engine directory.
 			if (ProjectFile != null)
 			{
 				ProjectDirectory = ProjectFile.Directory;
-				// programs are often compiled with another project passed in for context, so if it's using a _different_ uproject, use that uproject
-				// for the output location
-				if (Rules.Type != TargetType.Program || !String.Equals(ProjectFile.GetFileNameWithoutAnyExtensions(), Rules.Name, StringComparison.OrdinalIgnoreCase))
+
+				// engine programs are special - they output to Engine, even if they have a .uproject, unless that project file is NOT the
+				// program's .uproject file, in which case we write to that profect file's location
+				bool bIsEngineProgram = Rules.Type == TargetType.Program && Rules.File.IsUnderDirectory(Unreal.EngineDirectory);
+				if (!bIsEngineProgram || !String.Equals(ProjectFile.GetFileNameWithoutAnyExtensions(), Rules.Name, StringComparison.OrdinalIgnoreCase))
 				{
 					OutputRootDirectory = ProjectDirectory;
 				}
