@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Containers/Array.h"
+#include "Containers/Set.h"
 #include "Containers/UnrealString.h"
 #include "LocTextHelper.h"
 #include "Templates/Casts.h"
@@ -53,6 +54,12 @@ public:
 	 * Supports wildcards (* and ?).
 	 */
 	void SetFieldOuterTypesFromStrings(const TArray<FString>& TypeNames, bool bInclude, const TCHAR* LogContext = nullptr);
+
+	/**
+	 * If enabled, only gather fields that are visible to Blueprint or the details panel (for properties/functions and Blueprint-exposed classes/structs) or are referenced by something that is (for enums).
+	 * Any field explicitly carrying an authored UMETA(DisplayName="...") also qualifies.
+	 */
+	void SetOnlyGatherUserFacingMetaData(bool bValue);
 
 	/** Returns true if InputKeys is non-empty — i.e., metadata gathering is configured */
 	bool IsConfigured() const;
@@ -119,7 +126,18 @@ private:
 	template <typename FieldType>
 	void EnsureFieldDisplayNameImpl(FieldType* Field, bool bIsBool) const;
 
+	template <typename FieldType>
+	bool HasUserFacingMetaData(const FieldType* Field) const;
+
+	template <typename FieldType>
+	bool HasAuthoredDisplayName(const FieldType* Field) const;
+
+	/** One-time walk of native /Script/ UStructs to collect enums referenced by visible properties / BP-callable function params. */
+	void CollectUserFacingEnums();
+
 	TSharedPtr<FLocTextHelper> GatherManifestHelper;
+	TSet<const UEnum*> UserFacingEnums;
+	bool bOnlyGatherUserFacingMetaData = false;
 	bool bShouldGatherFromEditorOnlyData = false;
 	TArray<FString> InputKeys;
 	TArray<FString> OutputNamespaces;

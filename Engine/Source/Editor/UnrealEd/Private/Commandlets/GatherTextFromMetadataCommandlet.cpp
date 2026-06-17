@@ -194,6 +194,13 @@ int32 UGatherTextFromMetaDataCommandlet::Main( const FString& Params )
 		MetaDataHelper->SetFieldOuterTypesFromStrings(FieldOuterTypesToExclude, /*bInclude*/false, TEXT("FieldOuterTypesToExclude"));
 	}
 
+	// OnlyGatherUserFacingMetaData
+	{
+		bool bOnlyGatherUserFacingMetaData = false;
+		GetBoolFromConfig(*SectionName, TEXT("OnlyGatherUserFacingMetaData"), bOnlyGatherUserFacingMetaData, GatherTextConfigPath);
+		MetaDataHelper->SetOnlyGatherUserFacingMetaData(bOnlyGatherUserFacingMetaData);
+	}
+
 	{
 		TArray<FString> InputKeys;
 		TArray<FString> OutputNamespaces;

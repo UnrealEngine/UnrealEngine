@@ -3,16 +3,114 @@
 #include "GatherTextMetaDataHelper.h"
 
 #include "Internationalization/InternationalizationManifest.h"
-#include "Internationalization/Text.h"
-#include "Logging/LogCategory.h"
-#include "Logging/LogMacros.h"
-#include "Logging/LogVerbosity.h"
 #include "Logging/StructuredLog.h"
 #include "Misc/PackageName.h"
+#include "UObject/EnumProperty.h"
 #include "UObject/Package.h"
+#include "UObject/PropertyOptional.h"
 #include "UObject/UObjectHash.h"
+#include "UObject/UObjectIterator.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogGatherTextMetaDataHelper, Log, All);
+
+namespace UE::GatherTextMetaDataHelper::Private
+{
+	static bool IsBPVisibleFunction(const UFunction* Func)
+	{
+		return Func->HasAnyFunctionFlags(FUNC_BlueprintCallable | FUNC_BlueprintEvent | FUNC_BlueprintPure);
+	}
+
+	static bool IsCallInEditorFunction(const UFunction* Func)
+	{
+		// CallInEditor function with no required parameters renders as a clickable button on the details panel
+		return Func->GetBoolMetaData(TEXT("CallInEditor")) && Func->ParmsSize == 0;
+	}
+
+	static bool IsUserFacingFunction(const UFunction* Func)
+	{
+		// User-facing functions: callable/visible in Blueprint graphs or shown as a details-panel button
+		return IsBPVisibleFunction(Func) || IsCallInEditorFunction(Func);
+	}
+
+	static bool IsUserFacingProperty(const FProperty* Prop)
+	{
+		// Direct visibility: details-panel edit, BP read, BP delegate binding/call.
+		if (Prop->HasAnyPropertyFlags(CPF_Edit | CPF_BlueprintVisible | CPF_BlueprintAssignable | CPF_BlueprintCallable))
+		{
+			return true;
+		}
+		// Indirect: function parameter/return of a BP-visible function.
+		if (Prop->HasAnyPropertyFlags(CPF_Parm))
+		{
+			if (const UFunction* OwnerFunc = Prop->GetOwner<UFunction>())
+			{
+				return IsBPVisibleFunction(OwnerFunc);
+			}
+		}
+		return false;
+	}
+
+	static bool IsUserFacingStruct(const UStruct* Struct)
+	{
+		if (Struct->GetBoolMetaData(TEXT("BlueprintType"))) // [UCLASS|USTRUCT](BlueprintType)
+		{
+			return true;
+		}
+		if (const UClass* Class = Cast<UClass>(Struct))
+		{
+			return Class->GetBoolMetaDataHierarchical(TEXT("BlueprintType"))   // inherited BlueprintType
+				|| Class->GetBoolMetaDataHierarchical(TEXT("IsBlueprintBase")) // Blueprintable
+				|| Class->HasMetaData(TEXT("BlueprintSpawnableComponent"));
+		}
+		return false;
+	}
+
+	// Walks container/optional wrappers down to the leaf property and adds any referenced UEnum types.
+	static void PushReferencedEnums(const FProperty* Prop, TSet<const UEnum*>& OutEnums)
+	{
+		if (!Prop)
+		{
+			return;
+		}
+		if (const FEnumProperty* EnumProp = CastField<const FEnumProperty>(Prop))
+		{
+			if (UEnum* Enum = EnumProp->GetEnum())
+			{
+				OutEnums.Add(Enum);
+			}
+			return;
+		}
+		if (const FByteProperty* ByteProp = CastField<const FByteProperty>(Prop))
+		{
+			if (UEnum* Enum = ByteProp->Enum)
+			{
+				OutEnums.Add(Enum);
+			}
+			return;
+		}
+		if (const FArrayProperty* ArrayProp = CastField<const FArrayProperty>(Prop))
+		{
+			PushReferencedEnums(ArrayProp->Inner, OutEnums);
+			return;
+		}
+		if (const FSetProperty* SetProp = CastField<const FSetProperty>(Prop))
+		{
+			PushReferencedEnums(SetProp->ElementProp, OutEnums);
+			return;
+		}
+		if (const FMapProperty* MapProp = CastField<const FMapProperty>(Prop))
+		{
+			PushReferencedEnums(MapProp->KeyProp, OutEnums);
+			PushReferencedEnums(MapProp->ValueProp, OutEnums);
+			return;
+		}
+		if (const FOptionalProperty* OptionalProp = CastField<const FOptionalProperty>(Prop))
+		{
+			PushReferencedEnums(OptionalProp->GetValueProperty(), OutEnums);
+			return;
+		}
+	}
+}
 
 FGatherTextMetaDataHelper::FGatherTextMetaDataHelper(TSharedPtr<FLocTextHelper> InGatherManifestHelper)
 	: GatherManifestHelper(MoveTemp(InGatherManifestHelper))
@@ -22,6 +120,38 @@ FGatherTextMetaDataHelper::FGatherTextMetaDataHelper(TSharedPtr<FLocTextHelper> 
 void FGatherTextMetaDataHelper::SetShouldGatherFromEditorOnlyData(const bool bValue)
 {
 	bShouldGatherFromEditorOnlyData = bValue;
+}
+
+void FGatherTextMetaDataHelper::SetOnlyGatherUserFacingMetaData(const bool bValue)
+{
+	bOnlyGatherUserFacingMetaData = bValue;
+	if (bValue && UserFacingEnums.Num() == 0)
+	{
+		CollectUserFacingEnums();
+	}
+}
+
+void FGatherTextMetaDataHelper::CollectUserFacingEnums()
+{
+	using namespace UE::GatherTextMetaDataHelper::Private;
+
+	for (TObjectIterator<UStruct> StructIt; StructIt; ++StructIt)
+	{
+		UStruct* Struct = *StructIt;
+		if (!FPackageName::IsScriptPackage(FNameBuilder(Struct->GetPackage()->GetFName())))
+		{
+			continue;
+		}
+
+		// Direct properties on the struct/class and parameters of BP-visible functions (since UFunction is also a UStruct)
+		for (TFieldIterator<FProperty> FieldIt(Struct, EFieldIterationFlags::None); FieldIt; ++FieldIt)
+		{
+			if (IsUserFacingProperty(*FieldIt))
+			{
+				PushReferencedEnums(*FieldIt, UserFacingEnums);
+			}
+		}
+	}
 }
 
 void FGatherTextMetaDataHelper::SetGatherParameters(TArray<FString> InInputKeys, TArray<FString> InOutputNamespaces, TArray<FString> InOutputKeys)
@@ -364,7 +494,16 @@ bool FGatherTextMetaDataHelper::ShouldGatherFromField(const FieldType* Field, co
 		return true;
 	};
 
-	return (!bIsEditorOnly || bShouldGatherFromEditorOnlyData) && ShouldGatherFieldByType() && ShouldGatherFieldByOwnerType() && ShouldGatherFieldByOuterType();
+	auto ShouldGatherUserFacingMetaData = [this, Field]()
+	{
+		return !bOnlyGatherUserFacingMetaData || HasUserFacingMetaData(Field) || HasAuthoredDisplayName(Field);
+	};
+
+	return (!bIsEditorOnly || bShouldGatherFromEditorOnlyData)
+		&& ShouldGatherFieldByType()
+		&& ShouldGatherFieldByOwnerType()
+		&& ShouldGatherFieldByOuterType()
+		&& ShouldGatherUserFacingMetaData();
 }
 
 template <typename FieldType>
@@ -401,4 +540,61 @@ void FGatherTextMetaDataHelper::EnsureFieldDisplayNameImpl(FieldType* Field, con
 	{
 		Field->SetMetaData(TEXT("DisplayName"), *FName::NameToDisplayString(Field->GetAuthoredName(), bIsBool));
 	}
+}
+
+template <typename FieldType>
+bool FGatherTextMetaDataHelper::HasAuthoredDisplayName(const FieldType* Field) const
+{
+	if (Field->HasMetaData(TEXT("DisplayName")))
+	{
+		return true;
+	}
+
+	// Enums signal user-facing intent via UMETA(DisplayName="...") definition at least for one of the values
+	if constexpr (!TIsDerivedFrom<FieldType, FField>::IsDerived)
+	{
+		if (const UEnum* Enum = Cast<UEnum>(Field))
+		{
+			const int32 ValuesCount = Enum->NumEnums();
+			for (int32 i = 0; i < ValuesCount; ++i)
+			{
+				if (Enum->HasMetaData(TEXT("DisplayName"), i))
+				{
+					return true;
+				}
+			}
+		}
+	}
+	return false;
+}
+
+template <typename FieldType>
+bool FGatherTextMetaDataHelper::HasUserFacingMetaData(const FieldType* Field) const
+{
+	using namespace UE::GatherTextMetaDataHelper::Private;
+
+	if constexpr (TIsDerivedFrom<FieldType, FField>::IsDerived)
+	{
+		// FProperty: visible to the details panel or Blueprint (directly, or as a parameter of a BP-visible function).
+		if (const FProperty* Property = CastField<const FProperty>(Field))
+		{
+			return IsUserFacingProperty(Property);
+		}
+	}
+	else
+	{
+		if (const UEnum* Enum = Cast<UEnum>(Field))
+		{
+			return UserFacingEnums.Contains(Enum);
+		}
+		if (const UFunction* Function = Cast<UFunction>(Field))
+		{
+			return IsUserFacingFunction(Function);
+		}
+		if (const UStruct* Struct = Cast<UStruct>(Field))
+		{
+			return IsUserFacingStruct(Struct);
+		}
+	}
+	return false;
 }

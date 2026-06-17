@@ -346,6 +346,10 @@ struct FGatherTextFromMetaDataConfiguration
 	UPROPERTY(config, EditAnywhere, Category = "Filter")
 	bool ShouldGatherFromEditorOnlyData;
 
+	/** If enabled, only gather fields that are visible to Blueprint or the details panel (for properties/functions and Blueprint-exposed classes/structs) or are referenced by something that is (for enums). */
+	UPROPERTY(config, EditAnywhere, Category = "MetaData", AdvancedDisplay)
+	bool OnlyGatherUserFacingMetaData = false;
+
 	LOCALIZATION_API bool Validate(const bool bIsEngineTarget, FText& OutError) const;
 };
 

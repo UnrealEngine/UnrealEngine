@@ -506,6 +506,8 @@ namespace LocalizationConfigurationScript
 				ConfigSection.Add(TEXT("FieldOuterTypesToExclude"), FieldOuterTypeToExclude);
 			}
 
+			ConfigSection.Add( TEXT("OnlyGatherUserFacingMetaData"), Target->Settings.GatherFromMetaData.OnlyGatherUserFacingMetaData ? TEXT("true") : TEXT("false") );
+			
 			ConfigSection.Add( TEXT("ShouldGatherFromEditorOnlyData"), Target->Settings.GatherFromMetaData.ShouldGatherFromEditorOnlyData ? TEXT("true") : TEXT("false") );
 
 			Script.AddGatherTextStep(GatherTextStepIndex++, MoveTemp(ConfigSection));
