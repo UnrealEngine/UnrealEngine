@@ -7,6 +7,8 @@
 
 #if defined(USE_SERIALIZE_HOOKS)
 #	define WITH_OFFSET_TABLE (WITH_EDITOR || IS_PROGRAM)
+#else
+#	define WITH_OFFSET_TABLE 0
 #endif
 
 #if !defined(WITH_OFFSET_TABLE)
