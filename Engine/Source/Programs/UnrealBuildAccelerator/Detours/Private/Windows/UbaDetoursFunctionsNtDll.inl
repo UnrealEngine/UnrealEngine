@@ -953,7 +953,7 @@ NTSTATUS Detoured_NtSetInformationObject(HANDLE ObjectHandle, OBJECT_INFORMATION
 NTSTATUS Detoured_NtRemoveIoCompletionEx(HANDLE IoCompletionHandle, FILE_IO_COMPLETION_INFORMATION *info, ULONG count, ULONG *written, LARGE_INTEGER* timeout, BOOLEAN alertable)
 {
 	auto res = True_NtRemoveIoCompletionEx(IoCompletionHandle, info, count, written, timeout, alertable);
-	DEBUG_LOG_TRUE(L"NtRemoveIoCompletionEx", L"%llu (Count: %u Key: %llu Timeout: %lluns) -> %s (%u)", u64(IoCompletionHandle), count, (written && *written) ? u64((ULONG_PTR)info[0].KeyContext) : 0ull, timeout ? u64(timeout->QuadPart) : 0ull, ToString(res).data, *written);
+	DEBUG_LOG_TRUE(L"NtRemoveIoCompletionEx", L"%llu (Count: %lu Key: %llu Timeout: %lluns) -> %s (%lu)", u64(IoCompletionHandle), count, (written && *written) ? u64((ULONG_PTR)info[0].KeyContext) : 0ull, timeout ? u64(timeout->QuadPart) : 0ull, ToString(res).data, *written);
 	if (res == STATUS_SUCCESS)
 		Rpc_UpdateTables(); // This is a bit ugly but we know this is how msbuild worker nodes sync with each other..
 	return res;
@@ -968,7 +968,7 @@ void TerminateProcessesInJob(JobInfo&& info, u32 exitCode)
 	for (auto& process : info.processes)
 	{
 		DWORD pid = GetProcessId(process);
-		DEBUG_LOG(L"PROCESS %u WILL BE TERMINATED by job", pid);
+		DEBUG_LOG(L"PROCESS %lu WILL BE TERMINATED by job", pid);
 		RPC_MESSAGE(ExitChildProcess, detach) // Let it be part of detach timer for now
 			writer.WriteU32(pid);
 		writer.WriteU32(exitCode);
@@ -997,7 +997,7 @@ NTSTATUS NTAPI Detoured_NtTerminateProcess(HANDLE ProcessHandle, NTSTATUS ExitSt
 	// NtTerminateProcess can be reached in three ways.. one is through ExitProcess, TerminateProcess and NtTerminateProcess
 	// If called through ExitMessage we don't want to do anymore work here.
 	DETOURED_CALL(TerminateProcess);
-	DEBUG_LOG_DETOURED(L"NtTerminateProcess", L"%llu (%ls) ExitCode: %u", u64(ProcessHandle), HandleToName(ProcessHandle), ExitStatus);
+	DEBUG_LOG_DETOURED(L"NtTerminateProcess", L"%llu (%ls) ExitCode: %lu", u64(ProcessHandle), HandleToName(ProcessHandle), ExitStatus);
 
 	HANDLE trueProcess = ProcessHandle;
 	bool isSelf = trueProcess == NtCurrentProcess() || trueProcess == NULL;
@@ -1017,7 +1017,7 @@ NTSTATUS NTAPI Detoured_NtTerminateProcess(HANDLE ProcessHandle, NTSTATUS ExitSt
 	}
 	else
 	{
-		DEBUG_LOG(L"PROCESS %u WILL BE TERMINATED", pid);
+		DEBUG_LOG(L"PROCESS %lu WILL BE TERMINATED", pid);
 		RPC_MESSAGE(ExitChildProcess, detach) // Let it be part of detach timer for now
 		writer.WriteU32(pid);
 		writer.WriteU32(ExitStatus);
@@ -1875,7 +1875,7 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 				// We need to open file for read first and then copy content over to a memory file since this is actually a write
 				// (We end up in this code path is used for incremental linking)
 
-				DEBUG_LOG_DETOURED(funcName, L"INTERNAL READ FOR MEMORYWRITE (%ls) (%u %u)", fileName.data, CreateDisposition, CreateOptions);
+				DEBUG_LOG_DETOURED(funcName, L"INTERNAL READ FOR MEMORYWRITE (%ls) (%lu %lu)", fileName.data, CreateDisposition, CreateOptions);
 				UBA_ASSERT(!info.recursiveCall);
 				FileInfo temp = info;
 				info.recursiveCall = true;
@@ -1997,7 +1997,7 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 	{
 		if (closeId)
 		{
-			UBA_ASSERTF(res != STATUS_SHARING_VIOLATION, TC("We should never end up here.. previous directory table checking should prevent that: %s (CreateDisposition: %u CreateOptions: %u DesiredAccess: %u). This would likely be a race condition between multiple processes (%s)"), tempFileName.data, CreateDisposition, CreateOptions, DesiredAccess, ToString(res).data);
+			UBA_ASSERTF(res != STATUS_SHARING_VIOLATION, TC("We should never end up here.. previous directory table checking should prevent that: %s (CreateDisposition: %lu CreateOptions: %lu DesiredAccess: %lu). This would likely be a race condition between multiple processes (%s)"), tempFileName.data, CreateDisposition, CreateOptions, DesiredAccess, ToString(res).data);
 			info.lastDesiredAccess = lastDesiredAccess;
 			Rpc_UpdateCloseHandle(L"", closeId, false, L"", {}, 0, 0, 0, false);
 		}
@@ -2010,7 +2010,7 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 	HANDLE trueHandle = *hFileHandle;
 	UBA_ASSERT(info.originalName);
 	*hFileHandle = CreateFileHandle(trueHandle);
-	DEBUG_LOG_TRUE(funcName, L"%ls%llu/%llu (%ls)%s (%u %u) -> %ls", isWriteStr, uintptr_t(*hFileHandle), u64(trueHandle), tempFileName.data, isDeleteOnClose ? TC(" DeleteOnClose") : TC(""), CreateDisposition, CreateOptions, ToString(res).data);
+	DEBUG_LOG_TRUE(funcName, L"%ls%llu/%llu (%ls)%s (%lu %lu) -> %ls", isWriteStr, uintptr_t(*hFileHandle), u64(trueHandle), tempFileName.data, isDeleteOnClose ? TC(" DeleteOnClose") : TC(""), CreateDisposition, CreateOptions, ToString(res).data);
 	return res;
 }
 
@@ -2111,7 +2111,7 @@ NTSTATUS NTAPI Detoured_NtReadFile(HANDLE FileHandle, HANDLE Event, PIO_APC_ROUT
 	// TODO: Handle lpOverlapped - If a read happen and there is 0 left it should return 0 with SetLastError(ERROR_HANDLE_EOF)
 	if (!EnsureMapped(dh))
 	{
-		DEBUG_LOG_DETOURED(L"FileHandle", L"%llu %u (%ls) -> FAILED TO MAP", uintptr_t(FileHandle), Length, HandleToName(FileHandle));
+		DEBUG_LOG_DETOURED(L"FileHandle", L"%llu %lu (%ls) -> FAILED TO MAP", uintptr_t(FileHandle), Length, HandleToName(FileHandle));
 		return FALSE;
 	}
 	UBA_ASSERTF(fi.fileMapMem || !fi.memoryFile->isThrowAway, TC("Trying to read throw-away file %s"), HandleToName(FileHandle));
@@ -2166,7 +2166,7 @@ NTSTATUS NTAPI Detoured_NtReadFile(HANDLE FileHandle, HANDLE Event, PIO_APC_ROUT
 	if (ApcRoutine != nullptr)
 		ApcRoutine(ApcContext, IoStatusBlock, 0);
 
-	DEBUG_LOG_DETOURED(L"NtReadFile", L"(MemoryFile) %llu (%ls) %llu length=%u -> %s", uintptr_t(FileHandle), HandleToName(FileHandle), readPos, Length, ToString(status).data);
+	DEBUG_LOG_DETOURED(L"NtReadFile", L"(MemoryFile) %llu (%ls) %llu length=%lu -> %s", uintptr_t(FileHandle), HandleToName(FileHandle), readPos, Length, ToString(status).data);
 	return status;
 }
 
@@ -2331,14 +2331,14 @@ NTSTATUS NTAPI Detoured_NtFsControlFile(HANDLE FileHandle, HANDLE Event, PIO_APC
 			}
 			else
 			{
-				UBA_ASSERTF(false, L"NtFsControlFile code 0x%x not handled (%s)", FsControlCode, HandleToName(FileHandle));
+				UBA_ASSERTF(false, L"NtFsControlFile code 0x%lx not handled (%s)", FsControlCode, HandleToName(FileHandle));
 			}
 		}
 	}
 	UBA_ASSERT(!isListDirectoryHandle(FileHandle));
 
 	auto res = True_NtFsControlFile(trueHandle, Event, ApcRoutine, ApcContext, IoStatusBlock, FsControlCode, InputBuffer, InputBufferLength, OutputBuffer, OutputBufferLength);
-	DEBUG_LOG_TRUE(L"NtFsControlFile", L"(0x%x) %llu (%s) -> %s", FsControlCode, uintptr_t(FileHandle), HandleToName(FileHandle), ToString(res).data);
+	DEBUG_LOG_TRUE(L"NtFsControlFile", L"(0x%lx) %llu (%s) -> %s", FsControlCode, uintptr_t(FileHandle), HandleToName(FileHandle), ToString(res).data);
 	return res;
 }
 
@@ -2384,7 +2384,7 @@ NTSTATUS Detoured_NtDeviceIoControlFile(HANDLE FileHandle, HANDLE Event, PIO_APC
 			}
 			else
 			{
-				UBA_ASSERTF(false, TC("NtDeviceIoControlFile on detoured handle with code %u not handled (%s)"), IoControlCode, HandleToName(FileHandle));
+				UBA_ASSERTF(false, TC("NtDeviceIoControlFile on detoured handle with code %lu not handled (%s)"), IoControlCode, HandleToName(FileHandle));
 			}
 		}
 	}
@@ -2400,7 +2400,7 @@ NTSTATUS Detoured_NtDeviceIoControlFile(HANDLE FileHandle, HANDLE Event, PIO_APC
 			DEBUG_LOG_DETOURED(L"NtDeviceIoControlFile", L"(FSCTL_GET_REPARSE_POINT) %llu (%ls) -> STATUS_NOT_A_REPARSE_POINT", uintptr_t(FileHandle), HandleToName(FileHandle));
 			return STATUS_INVALID_DEVICE_REQUEST;
 		}
-		UBA_ASSERTF(false, TC("NtDeviceIoControlFile on detoured list handle with code %u not handled (%s)"), IoControlCode, HandleToName(FileHandle));
+		UBA_ASSERTF(false, TC("NtDeviceIoControlFile on detoured list handle with code %lu not handled (%s)"), IoControlCode, HandleToName(FileHandle));
 	}
 
 	auto res = True_NtDeviceIoControlFile(trueHandle, Event, ApcRoutine, ApcContext, IoStatusBlock, IoControlCode, InputBuffer, InputBufferLength, OutputBuffer, OutputBufferLength);
@@ -2410,7 +2410,7 @@ NTSTATUS Detoured_NtDeviceIoControlFile(HANDLE FileHandle, HANDLE Event, PIO_APC
 		return res;
 	#endif
 
-	DEBUG_LOG_TRUE(L"NtDeviceIoControlFile", L"(0x%x) %llu (%s) -> %s", IoControlCode, uintptr_t(FileHandle), HandleToName(FileHandle), ToString(res).data);
+	DEBUG_LOG_TRUE(L"NtDeviceIoControlFile", L"(0x%lx) %llu (%s) -> %s", IoControlCode, uintptr_t(FileHandle), HandleToName(FileHandle), ToString(res).data);
 	return res;
 }
 
@@ -3020,7 +3020,7 @@ NTSTATUS NTAPI Detoured_ZwSetInformationFile(HANDLE FileHandle, PIO_STATUS_BLOCK
 NTSTATUS Detoured_RtlGetVersion(PRTL_OSVERSIONINFOW lpVersionInformation)
 {
 	NTSTATUS res = True_RtlGetVersion(lpVersionInformation);
-	DEBUG_LOG_TRUE(L"RtlGetVersion", L"%u.%u.%u -> %s", lpVersionInformation->dwMajorVersion, lpVersionInformation->dwMinorVersion, lpVersionInformation->dwBuildNumber, ToString(res).data);
+	DEBUG_LOG_TRUE(L"RtlGetVersion", L"%lu.%lu.%lu -> %s", lpVersionInformation->dwMajorVersion, lpVersionInformation->dwMinorVersion, lpVersionInformation->dwBuildNumber, ToString(res).data);
 	//lpVersionInformation->dwBuildNumber = 26052;
 	return res;
 }
