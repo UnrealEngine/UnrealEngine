@@ -977,9 +977,9 @@ void FDeferredReplicationSystemCalls::StopReplicatingActorComponentDefer(UActorC
 	}
 }
 
-void FDeferredReplicationSystemCalls::FlushDeferred(UEngineReplicationBridge* Bridge)
+void FDeferredReplicationSystemCalls::FlushDeferred(UEngineReplicationBridge* Bridge, bool bWrapEachCallTransactionally)
 {
-	Bridge->FlushDeferred();
+	Bridge->FlushDeferred(bWrapEachCallTransactionally);
 }
 
 } // end namespace UE::Net

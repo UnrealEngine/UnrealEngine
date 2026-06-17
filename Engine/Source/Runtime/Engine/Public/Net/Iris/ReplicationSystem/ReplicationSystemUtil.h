@@ -204,7 +204,7 @@ private:
 	static void StopReplicatingActorDefer(AActor* Actor, const FStopReplicatingActorParams& StopReplicatingActorParams);
 	static void StartReplicatingActorComponentDefer(const AActor* Actor, UActorComponent* ActorComponent);
 	static void StopReplicatingActorComponentDefer(UActorComponent* ActorComponent, EEndReplicationFlags EndReplicationFlags);
-	static void FlushDeferred(UEngineReplicationBridge* Bridge);
+	static void FlushDeferred(UEngineReplicationBridge* Bridge, bool bWrapEachCallTransactionally);
 
 	friend class ::AActor;
 	friend class ::UActorComponent;

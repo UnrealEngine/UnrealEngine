@@ -242,7 +242,7 @@ private:
 	void StopReplicatingComponentDefer(UActorComponent* Component, EEndReplicationFlags EndReplicationFlags);
 	
 	/** Process all deferred function calls. */
-	void FlushDeferred();
+	void FlushDeferred(bool bWrapEachCallTransactionally);
 
 private:
 

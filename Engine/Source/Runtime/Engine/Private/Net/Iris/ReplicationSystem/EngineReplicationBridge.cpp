@@ -59,6 +59,7 @@
 #include "Templates/Casts.h"
 
 #include "UObject/Package.h"
+#include "UObject/RemoteExecutor.h"
 
 #include <limits>
 
@@ -1021,8 +1022,15 @@ void UEngineReplicationBridge::StopReplicatingComponentDefer(UActorComponent* Co
 	}
 }
 
-void UEngineReplicationBridge::FlushDeferred()
+void UEngineReplicationBridge::FlushDeferred([[maybe_unused]] bool bWrapEachCallTransactionally)
 {
+	// Guard against re-entrancy in the (unverified) case that ExecutePendingWork below can drain work that flushes again.
+	if (bIsFlushDeferredRunning)
+	{
+		ensureMsgf(false, TEXT("FlushDeferred is not expected to be re-entrant."));
+		return;
+	}
+
 	bIsFlushDeferredRunning = true;
 
 	if (DeferredStartStopCallsActors.Num() > 0 || DeferredStartStopCallsComponents.Num() > 0)
@@ -1030,25 +1038,15 @@ void UEngineReplicationBridge::FlushDeferred()
 		UE_LOGF(LogIris, Verbose, "UEngineReplicationBridge::FlushDeferred: Actors=%d Components=%d", DeferredStartStopCallsActors.Num(), DeferredStartStopCallsComponents.Num());
 	}
 
-	// Actor replication needs to be processed before component replication in case the component depends
-	// on an owning actor that hasn't started replicating yet.
-
-	for (TPair<TObjectKey<AActor>, FDeferredStartStop>& Pair : DeferredStartStopCallsActors)
+	// Body of a single deferred actor Start/Stop. Each is dispatched in its own transaction below (when
+	// transactional) so one un-resolvable dependency can't abort the whole flush.
+	auto ProcessActorCall = [this](const TObjectKey<AActor>& ActorKey, const FDeferredStartStop& Def)
 	{
-		TObjectKey ActorKey = Pair.Key;
-		FDeferredStartStop& Def = Pair.Value;
-
-		// No start or stop was called, or the number of start and stop calls cancel out (i.e. do nothing).
-		if (Def.Count == 0)
-		{
-			continue;
-		}
-
 		AActor* Actor = ActorKey.ResolveObjectPtr();
 		if (!Actor)
 		{
 			// The actor no longer exists.
-			continue;
+			return;
 		}
 
 		// Call UEngineReplicationBridge::StartReplicatingActor()
@@ -1059,14 +1057,12 @@ void UEngineReplicationBridge::FlushDeferred()
 			{
 				Actor->OnReplicationStartedForIris(AActor::FOnReplicationStartedParams());
 			}
-				
+
 			UE_LOGF(LogIris, Verbose, "UEngineReplicationBridge::FlushDeferred: Called StartReplicatingActor for %ls (success=%d)", *Actor->GetName(), NewNetRefHandle.IsValid());
 		}
-				
 		// Call UEngineReplicationBridge::StopReplicatingActor()
 		else if (Def.Count < 0)
 		{
-			// Cache locally in case the DeferredStartStopCallsActors map is changed as a side-effect of the remaining logic.
 			FStopReplicatingActorParams StopReplicatingActorParams = Def.StopReplicatingActorParams;
 
 			AActor::FOnStopReplicationParams OnStopReplicationParams = { .StopReplicatingParams = StopReplicatingActorParams };
@@ -1075,24 +1071,16 @@ void UEngineReplicationBridge::FlushDeferred()
 
 			UE_LOGF(LogIris, Verbose, "UEngineReplicationBridge::FlushDeferred: Called StopReplicatingActor for %ls", *Actor->GetName());
 		}
-	}
+	};
 
-	for (TPair<TObjectKey<UActorComponent>, FDeferredStartStop>& Pair : DeferredStartStopCallsComponents)
+	// Body of a single deferred component Start/Stop.
+	auto ProcessComponentCall = [this](const TObjectKey<UActorComponent>& ActorComponentKey, const FDeferredStartStop& Def)
 	{
-		TObjectKey<UActorComponent> ActorComponentKey = Pair.Key;
-		FDeferredStartStop& Def = Pair.Value;
-
-		// No start or stop was called, or the number of start and stop calls cancel out (i.e. do nothing).
-		if (Def.Count == 0)
-		{
-			continue;
-		}
-
 		UActorComponent* ActorComponent = ActorComponentKey.ResolveObjectPtr();
 		if (!ActorComponent)
 		{
 			// The component no longer exists.
-			continue;
+			return;
 		}
 
 		// Call UEngineReplicationBridge::StartReplicatingComponent()
@@ -1105,7 +1093,7 @@ void UEngineReplicationBridge::FlushDeferred()
 				if (!RootObjectHandle.IsValid())
 				{
 					UE_LOGF(LogIris, Verbose, "UEngineReplicationBridge::FlushDeferred: Cannot find handle for component's root object %ls", *RootObject->GetName());
-					continue;
+					return;
 				}
 
 				UE::Net::FNetRefHandle NewNetRefHandle = StartReplicatingComponent(RootObjectHandle, ActorComponent);
@@ -1117,7 +1105,6 @@ void UEngineReplicationBridge::FlushDeferred()
 				UE_LOGF(LogIris, Verbose, "UEngineReplicationBridge::FlushDeferred: Called StartReplicatingComponent for %ls (success=%d)", *ActorComponent->GetName(), NewNetRefHandle.IsValid());
 			}
 		}
-
 		// Call UEngineReplicationBridge::StopReplicatingComponent()
 		else if (Def.Count < 0)
 		{
@@ -1126,12 +1113,68 @@ void UEngineReplicationBridge::FlushDeferred()
 
 			UE_LOGF(LogIris, Verbose, "UEngineReplicationBridge::FlushDeferred: Called StopReplicatingComponent for %ls", *ActorComponent->GetName());
 		}
-	}
+	};
 
-	bIsFlushDeferredRunning = false;
+	// Actors must be processed before components: a component's StartReplicatingComponent silently skips if
+	// its root actor isn't registered yet, so actors are drained fully before components are processed.
+#if UE_WITH_REMOTE_OBJECT_HANDLE && UE_AUTORTFM
+	if (bWrapEachCallTransactionally)
+	{
+		// Enqueue each call as its own transaction and drain. Items complete in any order, each retrying
+		// independently until its dependencies resolve, so no un-resolved object blocks progress.
+		static const FName FlushActorName("UEngineReplicationBridge::FlushDeferred.Actor");
+		for (const TPair<TObjectKey<AActor>, FDeferredStartStop>& Call : DeferredStartStopCallsActors)
+		{
+			if (Call.Value.Count == 0)
+			{
+				continue;
+			}
+
+			const TObjectKey<AActor> ActorKey = Call.Key;
+			const FDeferredStartStop Def = Call.Value;
+			UE::RemoteExecutor::EnqueueWork(FlushActorName, /*bIsTransactional*/ true, [ProcessActorCall, ActorKey, Def]() { ProcessActorCall(ActorKey, Def); });
+		}
+		UE::RemoteExecutor::ExecutePendingWork();
+
+		static const FName FlushComponentName("UEngineReplicationBridge::FlushDeferred.Component");
+		for (const TPair<TObjectKey<UActorComponent>, FDeferredStartStop>& Call : DeferredStartStopCallsComponents)
+		{
+			if (Call.Value.Count == 0)
+			{
+				continue;
+			}
+
+			const TObjectKey<UActorComponent> ComponentKey = Call.Key;
+			const FDeferredStartStop Def = Call.Value;
+			UE::RemoteExecutor::EnqueueWork(FlushComponentName, /*bIsTransactional*/ true, [ProcessComponentCall, ComponentKey, Def]() { ProcessComponentCall(ComponentKey, Def); });
+		}
+		UE::RemoteExecutor::ExecutePendingWork();
+	}
+	else
+#endif
+	{
+		// No transactions: process directly, still actors before components.
+		for (const TPair<TObjectKey<AActor>, FDeferredStartStop>& Call : DeferredStartStopCallsActors)
+		{
+			if (Call.Value.Count != 0)
+			{
+				ProcessActorCall(Call.Key, Call.Value);
+			}
+		}
+
+		for (const TPair<TObjectKey<UActorComponent>, FDeferredStartStop>& Call : DeferredStartStopCallsComponents)
+		{
+			if (Call.Value.Count != 0)
+			{
+				ProcessComponentCall(Call.Key, Call.Value);
+			}
+		}
+	}
 
 	DeferredStartStopCallsActors.Reset();
 	DeferredStartStopCallsComponents.Reset();
+
+	bIsFlushDeferredRunning = false;
 }
 
 void UEngineReplicationBridge::OnProtocolMismatchDetected(FNetRefHandle ObjectHandle, const TArray<uint8>& CDOStateBytes)

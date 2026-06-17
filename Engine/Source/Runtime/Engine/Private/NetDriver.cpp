@@ -1118,19 +1118,7 @@ void UNetDriver::TickFlush(float DeltaSeconds)
 		{
 			if (UEngineReplicationBridge* Bridge = ReplicationSystem->GetReplicationBridgeAs<UEngineReplicationBridge>())
 			{
-#if UE_WITH_REMOTE_OBJECT_HANDLE && UE_AUTORTFM
-				if (bReplicateTransactionally)
-				{
-					static const FName FlushDeferredName("UEngineReplicationBridge::FlushDeferred");
-					UE::RemoteExecutor::ExecuteTransactional(FlushDeferredName, [Bridge]() {
-						UE::Net::FDeferredReplicationSystemCalls::FlushDeferred(Bridge);
-					});
-				}
-				else
-#endif
-				{
-					UE::Net::FDeferredReplicationSystemCalls::FlushDeferred(Bridge);
-				}
+				UE::Net::FDeferredReplicationSystemCalls::FlushDeferred(Bridge, bReplicateTransactionally);
 			}
 		}
 
