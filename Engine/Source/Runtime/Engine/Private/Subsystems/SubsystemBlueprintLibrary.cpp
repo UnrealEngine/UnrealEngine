@@ -3,10 +3,11 @@
 #include "Subsystems/SubsystemBlueprintLibrary.h"
 
 #include "AudioDevice.h"
-#include "Blueprint/UserWidget.h"
+#include "Blueprint/UMGRuntimeBridge.h"
 #include "Components/ActorComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
+#include "Engine/LocalPlayer.h"
 #include "GameFramework/Actor.h"
 #include "GameFramework/Pawn.h"
 #include "Subsystems/EngineSubsystem.h"
@@ -34,9 +35,17 @@
 {
 	const ULocalPlayer* LocalPlayer = nullptr;
 
-	if (const UUserWidget* UserWidget = Cast<UUserWidget>(ContextObject))
+	// UUserWidget lives in UMG; resolve it through the modular-feature bridge to avoid linking UMG.
+	ULocalPlayer* UserWidgetLocalPlayer = nullptr;
+	bool bIsUserWidget = false;
+	if (IUMGRuntimeBridge* Bridge = GetUMGRuntimeBridge())
 	{
-		LocalPlayer = UserWidget->GetOwningLocalPlayer();
+		bIsUserWidget = Bridge->TryGetOwningLocalPlayerFromUserWidget(ContextObject, UserWidgetLocalPlayer);
+	}
+
+	if (bIsUserWidget)
+	{
+		LocalPlayer = UserWidgetLocalPlayer;
 	}
 	else if (const APlayerController* PlayerController = Cast<APlayerController>(ContextObject))
 	{

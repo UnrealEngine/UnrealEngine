@@ -19,6 +19,7 @@
 #include "Components/AudioComponent.h"
 #include "Components/ForceFeedbackComponent.h"
 #include "Kismet/GameplayStatics.h"
+#include "Blueprint/UMGRuntimeBridge.h"
 #include "Engine/Engine.h"
 #include "Engine/LevelStreaming.h"
 #include "Engine/LocalPlayer.h"
@@ -1258,12 +1259,15 @@ AHUD* APlayerController::GetHUD() const
 	return MyHUD;
 }
 
-void APlayerController::SetMouseCursorWidget(EMouseCursor::Type Cursor, class UUserWidget* CursorWidget)
+void APlayerController::SetMouseCursorWidget(EMouseCursor::Type Cursor, class UObject* CursorWidget)
 {
 	ULocalPlayer* LocalPlayer = Cast<ULocalPlayer>(Player);
 	if (LocalPlayer && LocalPlayer->ViewportClient)
 	{
-		LocalPlayer->ViewportClient->SetSoftwareCursorWidget(Cursor, CursorWidget);
+		if (IUMGRuntimeBridge* Bridge = GetUMGRuntimeBridge())
+		{
+			LocalPlayer->ViewportClient->SetSoftwareCursorWidget(Cursor, Bridge->TakeWidget(CursorWidget));
+		}
 	}
 }
 

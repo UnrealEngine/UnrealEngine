@@ -10,6 +10,11 @@
 
 DEFINE_LOG_CATEGORY(LogUMG);
 
+// Defined in UMGRuntimeBridge.cpp. Registers/unregisters the IUMGRuntimeBridge modular feature that
+// lets the Engine module use a small slice of UMG without a circular link dependency on it.
+extern void RegisterUMGRuntimeBridge();
+extern void UnregisterUMGRuntimeBridge();
+
 class FUMGModule : public IUMGModule
 {
 public:
@@ -21,6 +26,8 @@ public:
 	/** Called right after the module DLL has been loaded and the module object has been created */
 	virtual void StartupModule() override
 	{
+		RegisterUMGRuntimeBridge();
+
 #if WITH_EDITOR
 		if (GIsEditor)
 		{
@@ -42,6 +49,8 @@ public:
 			FUMGStyle::Shutdown();
 		}
 #endif
+
+		UnregisterUMGRuntimeBridge();
 	}
 
 	TArray<int32> CustomFloatPropertyIDs;

@@ -8,6 +8,7 @@ public class UMG : ModuleRules
 	{
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
+				"AssetRegistry",
 				"Core",
 				"TraceLog",
 				"CoreUObject",

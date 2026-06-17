@@ -154,8 +154,12 @@ public class Engine : ModuleRules
 				"BuildSettings",
 				"Networking",
 				"Landscape",
-				"UMG",
 				"Projects",
+				// Engine's animation code includes TimeManagement headers (CommonFrameRates.h,
+				// ITimeManagementModule.h). This was previously satisfied transitively via the removed
+				// Engine->UMG dependency (UMG publicly depends on TimeManagement). TimeManagement depends
+				// on Engine, so this is a declared circular reference (see CircularlyReferencedDependentModules).
+				"TimeManagement",
 				"TypedElementFramework",
 				"TypedElementRuntime",
 				"MaterialShaderQualitySettings",
@@ -246,9 +250,9 @@ public class Engine : ModuleRules
 			[
 				"GameplayTags",
 				"Landscape",
-				"UMG",
 				"MaterialShaderQualitySettings",
 				"AudioMixer",
+				"TimeManagement",
 			]);
 		
 
@@ -265,6 +269,12 @@ public class Engine : ModuleRules
 		// longer needs a link dependency on it. It is loaded by name (see UnrealEngine.cpp) and dynamically
 		// loaded here to avoid a circular module reference (CinematicCamera depends on Engine).
 		DynamicallyLoadedModuleNames.Add("CinematicCamera");
+
+		// Engine uses a small slice of UMG (create UUserWidget, take its Slate widget, resolve owning
+		// local player) through the IUMGRuntimeBridge modular feature, which UMG registers at startup.
+		// UMG is loaded by name (see UMGRuntimeBridge.cpp) and dynamically loaded here to avoid a
+		// circular module reference (UMG depends on Engine).
+		DynamicallyLoadedModuleNames.Add("UMG");
 
 		DynamicallyLoadedModuleNames.AddRange(
 			new string[]
@@ -336,6 +346,10 @@ public class Engine : ModuleRules
 			PrivateDependencyModuleNames.Add("GraphEditor");
 
 			PrivateDependencyModuleNames.Add("MaterialEditor");
+			// Engine privately depends on the MaterialEditor module (above) while MaterialEditor depends
+			// on Engine, so declare the back-reference. This was previously masked by the traversal order
+			// of the now-removed Engine->UMG circular reference.
+			CircularlyReferencedDependentModules.Add("MaterialEditor");
 
 			if (Target.Platform == UnrealTargetPlatform.Win64)
 			{

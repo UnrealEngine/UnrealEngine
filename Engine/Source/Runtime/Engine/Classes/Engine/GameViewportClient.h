@@ -150,7 +150,7 @@ public:
 
 	/** Add a Widget to use for specified cursor type*/
 	UE_DEPRECATED(5.4, "AddCursorWidget is deprecated, use SetSoftwareCursorWidget instead.")
-	ENGINE_API void AddCursorWidget(EMouseCursor::Type Cursor, class UUserWidget* CursorWidget);
+	ENGINE_API void AddCursorWidget(EMouseCursor::Type Cursor, class UObject* CursorWidget);
 
 	/** Returns a relative world context for this viewport.	 */
 	ENGINE_API virtual UWorld* GetWorld() const override;
@@ -891,7 +891,7 @@ public:
 	ENGINE_API bool SetDisplayConfiguration( const FIntPoint* Dimensions, EWindowMode::Type WindowMode);
 
 	UE_DEPRECATED(5.4, "SetVirtualCursorWidget is deprecated, use SetSoftwareCursorWidget instead.")
-	ENGINE_API void SetVirtualCursorWidget(EMouseCursor::Type Cursor, class UUserWidget* Widget);
+	ENGINE_API void SetVirtualCursorWidget(EMouseCursor::Type Cursor, class UObject* Widget);
 
 	/** Add a Widget to use for specified cursor type*/
 	UE_DEPRECATED(5.4, "AddSoftwareCursorFromSlateWidget is deprecated, use SetSoftwareCursorWidget instead.")
@@ -901,7 +901,7 @@ public:
 	ENGINE_API void AddSoftwareCursor(EMouseCursor::Type Cursor, const FSoftClassPath& CursorClass);
 
 	/** Add a Widget to use for specified cursor type*/
-	ENGINE_API void SetSoftwareCursorWidget(EMouseCursor::Type InCursorType, class UUserWidget* Widget);
+	ENGINE_API void SetSoftwareCursorWidget(EMouseCursor::Type InCursorType, class UObject* Widget);
 
 	/** Add a Widget to use for specified cursor type*/
 	ENGINE_API void SetSoftwareCursorWidget(EMouseCursor::Type InCursorType, TSharedPtr<SWidget> CursorWidgetPtr);

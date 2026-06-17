@@ -32,7 +32,7 @@ private:
 
 public:
 	// Returns user widgets that implement a widget interface of the given subclass and optionally, filters and returns only those which pass the provided filter function.
-	ENGINE_API TArray<UUserWidget*> CreateUserWidgets(
+	UMG_API TArray<UUserWidget*> CreateUserWidgets(
 		UWorld& InWorld,
 		TSubclassOf<UInterface> InWidgetInterface,
 		TFunction<bool(UUserWidget*)> FilterFunction = TFunction<bool(UUserWidget*)>(),

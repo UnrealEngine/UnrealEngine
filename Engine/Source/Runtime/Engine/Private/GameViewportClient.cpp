@@ -46,7 +46,8 @@
 #include "Components/BrushComponent.h"
 #include "Engine/GameEngine.h"
 #include "Logging/MessageLog.h"
-#include "Blueprint/UserWidget.h"
+#include "Blueprint/UMGRuntimeBridge.h"
+#include "Engine/LocalPlayer.h"
 #include "GameFramework/GameUserSettings.h"
 #include "Engine/CoreSettings.h"
 #include "Engine/UserInterfaceSettings.h"
@@ -1151,7 +1152,7 @@ EMouseCursor::Type UGameViewportClient::GetCursor(FViewport* InViewport, int32 X
 	return FViewportClient::GetCursor(InViewport, X, Y);
 }
 
-void UGameViewportClient::SetVirtualCursorWidget(EMouseCursor::Type Cursor, UUserWidget* UserWidget)
+void UGameViewportClient::SetVirtualCursorWidget(EMouseCursor::Type Cursor, UObject* UserWidget)
 {
 	if (UserWidget)
 	{
@@ -1181,10 +1182,13 @@ void UGameViewportClient::SetSoftwareCursorFromClassPath(EMouseCursor::Type Curs
 {
 	if (CursorClass.IsValid())
 	{
-		if (UClass* Class = CursorClass.TryLoadClass<UUserWidget>())
+		if (UClass* Class = CursorClass.TryLoadClass<UObject>())
 		{
-			UUserWidget* UserWidget = CreateWidget(GetGameInstance(), Class);
-			SetSoftwareCursorWidget(Cursor, UserWidget);
+			if (IUMGRuntimeBridge* Bridge = GetUMGRuntimeBridge())
+			{
+				UObject* UserWidget = Bridge->CreateUserWidget(GetGameInstance(), Class);
+				SetSoftwareCursorWidget(Cursor, Bridge->TakeWidget(UserWidget));
+			}
 		}
 		else
 		{
@@ -1209,11 +1213,14 @@ void UGameViewportClient::SetSoftwareCursorWidget(EMouseCursor::Type InCursorTyp
 	}
 }
 
-void UGameViewportClient::SetSoftwareCursorWidget(EMouseCursor::Type InCursorType, class UUserWidget* UserWidget)
+void UGameViewportClient::SetSoftwareCursorWidget(EMouseCursor::Type InCursorType, class UObject* UserWidget)
 {
 	if (UserWidget)
 	{
-		SetSoftwareCursorWidget(InCursorType, UserWidget->TakeWidget());
+		if (IUMGRuntimeBridge* Bridge = GetUMGRuntimeBridge())
+		{
+			SetSoftwareCursorWidget(InCursorType, Bridge->TakeWidget(UserWidget));
+		}
 	}
 	else
 	{
@@ -1239,12 +1246,15 @@ bool UGameViewportClient::HasSoftwareCursor(EMouseCursor::Type Cursor) const
 	return CursorWidgets.Contains(Cursor);
 }
 
-void UGameViewportClient::AddCursorWidget(EMouseCursor::Type Cursor, class UUserWidget* CursorWidget)
+void UGameViewportClient::AddCursorWidget(EMouseCursor::Type Cursor, class UObject* CursorWidget)
 {
 	// We set it only when it's not null to be on parity with the behavior we had before deprecation.
 	if (CursorWidget)
 	{
-		SetSoftwareCursorWidget(Cursor, CursorWidget->TakeWidget());
+		if (IUMGRuntimeBridge* Bridge = GetUMGRuntimeBridge())
+		{
+			SetSoftwareCursorWidget(Cursor, Bridge->TakeWidget(CursorWidget));
+		}
 	}
 }
 
