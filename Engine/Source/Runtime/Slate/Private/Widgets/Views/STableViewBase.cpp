@@ -470,7 +470,7 @@ void STableViewBase::Tick( const FGeometry& AllottedGeometry, const double InCur
 			bItemsNeedRefresh = false;
 			ItemsPanel->SetRefreshPending(false);
 
-			Invalidate(EInvalidateWidget::ChildOrder);
+			Invalidate(EInvalidateWidget::ChildOrder | EInvalidateWidget::Volatility);
 			
 			if (ScrollIntoViewResult == EScrollIntoViewResult::Success)
 			{
@@ -859,6 +859,13 @@ void STableViewBase::RequestListRefresh()
 bool STableViewBase::IsPendingRefresh() const
 {
 	return bItemsNeedRefresh || ItemsPanel->IsRefreshPending();
+}
+
+bool STableViewBase::ComputeVolatility() const
+{
+	// We want the widget to be volatile while refreshing to avoid the one frame hitch that would happen by
+	// creating the new widgets on Tick when invalidation is enabled.
+	return SCompoundWidget::ComputeVolatility() || bItemsNeedRefresh;
 }
 
 int32 STableViewBase::OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled ) const
@@ -1326,7 +1333,11 @@ float STableViewBase::GetScrollRateInItems() const
 
 void STableViewBase::RequestLayoutRefresh()
 {
-	bItemsNeedRefresh = true;
+	if (!bItemsNeedRefresh)
+	{
+		bItemsNeedRefresh = true;
+		Invalidate(EInvalidateWidget::Volatility);
+	}
 
 	if (ItemsPanel.IsValid())
 	{

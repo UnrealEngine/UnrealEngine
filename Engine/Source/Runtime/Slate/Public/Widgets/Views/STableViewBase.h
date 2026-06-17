@@ -611,10 +611,13 @@ protected:
 	/** The layout and scroll orientation of the list */
 	EOrientation Orientation = Orient_Vertical;
 
+	// SWidget interface
 	/** Passing over the clipping to SListPanel */
 	SLATE_API virtual void OnClippingChanged() override;
+	SLATE_API virtual bool ComputeVolatility() const override;
+	// ~SWidget interface
 
-	/** Should Use ShdadowBox Styling */
+	/** Should Use ShadowBox Styling */
 	bool bShouldUseShadowBoxStyle = false;
 
 #if WITH_EDITORONLY_DATA
